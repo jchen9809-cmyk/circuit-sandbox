@@ -1,0 +1,585 @@
+/* ============================================================
+   styles/desk_25d.css — V4.0 2.5D 立體實驗桌、模式切換與課堂工具樣式
+   ============================================================ */
+body {
+  transition: background-color 0.55s ease;
+}
+
+body.mode-25d {
+  background-color: #0f172a;
+}
+
+#canvas-stage {
+  position: fixed;
+  inset: 0;
+  perspective: 1300px;
+  overflow: hidden;
+}
+
+#canvas-svg {
+  transition: transform 0.6s cubic-bezier(0.22, 1, 0.36, 1), filter 0.45s ease;
+  transform-origin: center 55%;
+}
+
+body.mode-25d #canvas-svg {
+  background: radial-gradient(circle at 50% 45%, #1e293b 0%, #0f172a 75%);
+}
+
+/* 2.5D 桌墊標籤 */
+#desk-badge {
+  position: fixed;
+  top: 72px;
+  left: 16px;
+  z-index: 35;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.82);
+  color: #e2e8f0;
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  font-size: 12px;
+  font-weight: 700;
+  backdrop-filter: blur(6px);
+  pointer-events: none;
+}
+
+/* 雙模式與實物/符號切換膠囊 */
+.mode-pill {
+  display: inline-flex;
+  background: #f1f5f9;
+  padding: 3px;
+  border-radius: 10px;
+  border: 1px solid #e2e8f0;
+  gap: 2px;
+}
+.mode-pill-btn {
+  padding: 5px 9px;
+  border-radius: 7px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #475569;
+  white-space: nowrap;
+}
+.mode-pill-btn.active-elem {
+  background: #10b981;
+  color: #ffffff;
+  box-shadow: 0 1px 3px rgba(16, 185, 129, 0.35);
+}
+.mode-pill-btn.active-adv {
+  background: #4f46e5;
+  color: #ffffff;
+  box-shadow: 0 1px 3px rgba(79, 70, 229, 0.35);
+}
+.mode-pill-btn.active-vis {
+  background: #0ea5e9;
+  color: #ffffff;
+}
+
+/* 2.5D 傾斜滑桿 */
+.tilt-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: #f1f5f9;
+  padding: 4px 10px;
+  border-radius: 10px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #334155;
+}
+.tilt-control input[type="range"] {
+  width: 86px;
+  accent-color: #4f46e5;
+  cursor: pointer;
+}
+
+/* 預測遮罩橫幅 */
+#predict-banner {
+  position: fixed;
+  top: 72px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 60;
+  background: linear-gradient(135deg, #312e81, #4f46e5);
+  color: #ffffff;
+  padding: 12px 20px;
+  border-radius: 16px;
+  box-shadow: 0 14px 32px rgba(49, 46, 129, 0.38);
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  max-width: 92vw;
+}
+#predict-banner .predict-text {
+  font-size: 14px;
+  font-weight: 800;
+}
+#predict-banner .btn-reveal {
+  background: #fbbf24;
+  color: #1e293b;
+  padding: 7px 14px;
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+#predict-banner .btn-reveal:hover {
+  background: #f59e0b;
+}
+
+/* 快拆模式提示 */
+.mini-btn.detach-on {
+  background: #ef4444;
+  color: #ffffff;
+  box-shadow: 0 2px 8px rgba(239, 68, 68, 0.35);
+}
+.mini-btn.rainbow-on {
+  background: linear-gradient(90deg, #f59e0b, #10b981, #3b82f6);
+  color: #ffffff;
+}
+.mini-btn.predict-on {
+  background: #4f46e5;
+  color: #ffffff;
+}
+
+/* 材質快選彈出列（在選取列裡） */
+.mat-select {
+  height: 36px;
+  border-radius: 10px;
+  border: 1px solid #cbd5e1;
+  padding: 0 10px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #1e293b;
+  background: #f8fafc;
+  cursor: pointer;
+}
+
+/* 元件發燙脈衝動畫 */
+@keyframes overheatPulse {
+  0%, 100% { opacity: 0.45; }
+  50% { opacity: 0.9; }
+}
+.overheat-glow {
+  animation: overheatPulse 0.65s ease-in-out infinite;
+}
+
+/* 真 3D 互動畫布 */
+body.mode-3d {
+  background-color: #020617;
+}
+#canvas-3d {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  cursor: grab;
+  z-index: 5;
+}
+#canvas-3d:active {
+  cursor: grabbing;
+}
+.cam-btn-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: #f1f5f9;
+  padding: 3px;
+  border-radius: 10px;
+}
+.cam-btn {
+  padding: 5px 8px;
+  border-radius: 7px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #334155;
+  white-space: nowrap;
+}
+.cam-btn:hover { background: #e2e8f0; }
+.cam-btn.active { background: #0ea5e9; color: #ffffff; }
+
+/* ============================================================
+   V4.2 全新質感開頭啟動頁 (#empty-guide)
+   ============================================================ */
+.guide-card.v4-launch {
+  max-width: 680px;
+  width: 94%;
+  padding: 0;
+  overflow: hidden;
+  border-radius: 22px;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  box-shadow: 0 24px 56px rgba(15, 23, 42, 0.14);
+  text-align: left;
+}
+.launch-hero {
+  background: linear-gradient(135deg, #0f172a 0%, #1e293b 55%, #312e81 100%);
+  color: #ffffff;
+  padding: 22px 26px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+.launch-hero-left {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.launch-logo {
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+  background: rgba(250, 204, 21, 0.14);
+  border: 1px solid rgba(250, 204, 21, 0.35);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.launch-title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 800;
+  letter-spacing: 0.3px;
+  color: #f8fafc;
+}
+.launch-sub {
+  margin: 4px 0 0;
+  font-size: 12.5px;
+  color: #cbd5e1;
+  line-height: 1.45;
+}
+.btn-launch-blank {
+  background: #f59e0b;
+  color: #0f172a;
+  padding: 10px 16px;
+  border-radius: 12px;
+  font-size: 13px;
+  font-weight: 800;
+  white-space: nowrap;
+  box-shadow: 0 4px 14px rgba(245, 158, 11, 0.35);
+}
+.btn-launch-blank:hover {
+  background: #fbbf24;
+  transform: translateY(-1px);
+}
+.launch-body {
+  padding: 20px 24px 24px;
+}
+.launch-sec-label {
+  font-size: 11.5px;
+  font-weight: 800;
+  color: #64748b;
+  letter-spacing: 0.6px;
+  margin-bottom: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.launch-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+}
+@media (max-width: 640px) {
+  .launch-hero { flex-direction: column; align-items: flex-start; }
+  .launch-grid { grid-template-columns: repeat(2, 1fr); }
+}
+.tpl-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 12px 13px;
+  border-radius: 14px;
+  border: 1px solid #e2e8f0;
+  background: #f8fafc;
+  text-align: left;
+  transition: transform 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease, background-color 0.14s ease;
+}
+.tpl-card:hover {
+  transform: translateY(-2px);
+  background: #ffffff;
+  border-color: #6366f1;
+  box-shadow: 0 8px 20px rgba(79, 70, 229, 0.12);
+}
+.tpl-card-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+}
+.tpl-card-title {
+  font-size: 13.5px;
+  font-weight: 800;
+  color: #0f172a;
+}
+.tpl-card-desc {
+  font-size: 11.5px;
+  color: #64748b;
+  line-height: 1.35;
+}
+
+/* ============================================================
+   V4.2 電線即時量測卡 (#wire-meter-card)
+   ============================================================ */
+#wire-meter-card {
+  position: fixed;
+  top: 72px;
+  left: 16px;
+  z-index: 55;
+  width: min(88vw, 290px);
+  background: rgba(15, 23, 42, 0.92);
+  color: #f8fafc;
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  border-radius: 16px;
+  box-shadow: 0 16px 36px rgba(2, 6, 23, 0.45);
+  backdrop-filter: blur(10px);
+  padding: 13px 15px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.wm-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 13px;
+  font-weight: 800;
+  color: #38bdf8;
+}
+.wm-close {
+  color: #94a3b8;
+  font-size: 14px;
+  padding: 2px 6px;
+  border-radius: 6px;
+}
+.wm-close:hover { background: rgba(255,255,255,0.1); color: #ffffff; }
+.wm-metrics {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.wm-box {
+  background: rgba(30, 41, 59, 0.85);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  border-radius: 11px;
+  padding: 8px 10px;
+}
+.wm-label {
+  font-size: 10.5px;
+  color: #94a3b8;
+  font-weight: 700;
+}
+.wm-val {
+  font-size: 18px;
+  font-weight: 900;
+  margin-top: 2px;
+  color: #fef08a;
+  font-variant-numeric: tabular-nums;
+}
+.wm-val.volt { color: #38bdf8; }
+.wm-sub {
+  font-size: 10.5px;
+  color: #cbd5e1;
+  margin-top: 2px;
+}
+.wm-bar-wrap {
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.2);
+  overflow: hidden;
+  margin-top: 4px;
+}
+.wm-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #38bdf8, #f59e0b);
+  transition: width 0.25s ease;
+}
+.wm-flow {
+  font-size: 11.5px;
+  color: #e2e8f0;
+  background: rgba(51, 65, 85, 0.55);
+  border-radius: 9px;
+  padding: 7px 10px;
+  line-height: 1.45;
+}
+
+
+/* ============================================================
+   V4.4 元件 X 光立體透視視窗 (#xray-modal)
+   ============================================================ */
+.mini-btn.xray-on {
+  background: linear-gradient(135deg, #0284c7, #06b6d4);
+  color: #ffffff;
+  box-shadow: 0 2px 10px rgba(6, 182, 212, 0.42);
+}
+
+#xray-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+#xray-modal.hidden { display: none; }
+
+.xray-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(2, 6, 23, 0.68);
+  backdrop-filter: blur(5px);
+}
+
+.xray-card {
+  position: relative;
+  z-index: 2;
+  width: min(588px, 96vw);
+  background: #0b162a;
+  color: #f8fafc;
+  border: 1px solid rgba(56, 189, 248, 0.42);
+  border-radius: 20px;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(14, 165, 233, 0.18);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.xray-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 18px;
+  background: linear-gradient(90deg, #0f2544, #0b1930);
+  border-bottom: 1px solid rgba(56, 189, 248, 0.22);
+}
+
+.xray-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+#xray-title {
+  font-size: 16px;
+  font-weight: 800;
+  color: #e0f2fe;
+}
+
+.xray-badge {
+  font-size: 11.5px;
+  font-weight: 800;
+  padding: 3px 10px;
+  border-radius: 999px;
+  color: #ffffff;
+  background: #0284c7;
+}
+
+.xray-close {
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  background: rgba(148, 163, 184, 0.16);
+  color: #cbd5e1;
+  font-size: 14px;
+  font-weight: 700;
+}
+.xray-close:hover { background: rgba(239, 68, 68, 0.3); color: #ffffff; }
+
+.xray-tabs {
+  display: flex;
+  gap: 6px;
+  padding: 8px 14px;
+  overflow-x: auto;
+  background: rgba(15, 23, 42, 0.72);
+  border-bottom: 1px solid rgba(148, 163, 184, 0.15);
+}
+
+.xray-tab {
+  padding: 4px 10px;
+  border-radius: 8px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #94a3b8;
+  background: rgba(30, 41, 59, 0.8);
+  white-space: nowrap;
+}
+.xray-tab:hover { color: #e2e8f0; }
+.xray-tab.active {
+  background: #0284c7;
+  color: #ffffff;
+}
+
+.xray-canvas-wrap {
+  padding: 12px 16px 8px;
+  display: flex;
+  justify-content: center;
+  background: #061121;
+}
+
+#xray-canvas {
+  width: 100%;
+  max-width: 540px;
+  height: auto;
+  border-radius: 12px;
+  border: 1px solid rgba(56, 189, 248, 0.25);
+  display: block;
+}
+
+.xray-interactive {
+  padding: 8px 16px 6px;
+  background: #0b162a;
+}
+.xray-interactive.hidden { display: none; }
+
+.xray-act-btn {
+  width: 100%;
+  padding: 9px 14px;
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 800;
+  background: #334155;
+  color: #f8fafc;
+}
+.xray-act-btn.on { background: #059669; }
+.xray-act-btn:hover { filter: brightness(1.08); }
+
+.xray-mat-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  justify-content: center;
+}
+.xray-mat-pill {
+  padding: 5px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  background: #1e293b;
+  color: #cbd5e1;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+}
+.xray-mat-pill.active.cond { background: #059669; color: #ffffff; border-color: #34d399; }
+.xray-mat-pill.active.ins { background: #dc2626; color: #ffffff; border-color: #f87171; }
+
+.xray-footer {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 12px 18px 16px;
+  background: #0f1d35;
+  border-top: 1px solid rgba(56, 189, 248, 0.16);
+  font-size: 13px;
+  line-height: 1.5;
+  color: #e0f2fe;
+}
+.xray-tip-icon { flex-shrink: 0; }

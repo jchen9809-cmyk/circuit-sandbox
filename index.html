@@ -1,0 +1,405 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>互動電路實驗室 (V4.7.1)</title>
+
+  <!-- 外觀樣式層 -->
+  <link rel="stylesheet" href="styles/base.css" />
+  <link rel="stylesheet" href="styles/canvas_2d.css" />
+  <link rel="stylesheet" href="styles/desk_25d.css" />
+</head>
+<body>
+
+  <input type="file" id="file-input" accept=".json,application/json" class="hidden" />
+  <input type="file" id="pack-input" accept=".json,.circuitpack.json,application/json" class="hidden" />
+  <div id="toast"></div>
+
+  <!-- 2.5D 實驗桌提示徽章 -->
+  <div id="desk-badge" class="hidden">🧊 真 3D 互動實驗桌</div>
+
+  <!-- 電線即時量測卡（點選電線顯示電流與電壓） -->
+  <div id="wire-meter-card" class="hidden">
+    <div class="wm-header">
+      <span>⚡ 電線即時量測</span>
+      <button id="btn-close-wm" class="wm-close" title="關閉量測卡">✖</button>
+    </div>
+    <div class="wm-metrics">
+      <div class="wm-box">
+        <div class="wm-label">🌊 電流（流量）</div>
+        <div id="wm-current" class="wm-val">0.00 A</div>
+        <div id="wm-current-ma" class="wm-sub">0 mA</div>
+        <div class="wm-bar-wrap"><div id="wm-bar" class="wm-bar-fill" style="width:0%"></div></div>
+      </div>
+      <div class="wm-box">
+        <div class="wm-label">💧 電壓（推動力）</div>
+        <div id="wm-voltage" class="wm-val volt">0.00 V</div>
+        <div id="wm-voltage-hint" class="wm-sub">相對負極電位</div>
+      </div>
+    </div>
+    <div id="wm-flow" class="wm-flow">點選模擬中的任一條電線，就能看到電的流量與推動力。</div>
+    <button id="btn-wm-xray" class="wm-xray-btn">🔬 X 光透視這條電線內部</button>
+  </div>
+
+  <!-- 元件 X 光立體透視視窗 -->
+  <div id="xray-modal" class="hidden">
+    <div class="xray-backdrop" id="xray-backdrop"></div>
+    <div class="xray-card">
+      <div class="xray-header">
+        <div class="xray-title-wrap">
+          <span id="xray-title">🔬 X 光內部透視</span>
+          <span id="xray-status-badge" class="xray-badge">分析中</span>
+        </div>
+        <button id="btn-close-xray" class="xray-close" title="關閉 X 光透視 (Esc)">✖</button>
+      </div>
+      <div id="xray-node-tabs" class="xray-tabs"></div>
+      <div class="xray-canvas-wrap">
+        <canvas id="xray-canvas" width="540" height="310"></canvas>
+      </div>
+      <div id="xray-interactive-bar" class="xray-interactive hidden"></div>
+      <div class="xray-footer">
+        <span class="xray-tip-icon">💡</span>
+        <span id="xray-desc">點選元件就能透視裡面的電流路線與結構！</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- 預測遮罩橫幅（建模教學神器） -->
+  <div id="predict-banner" class="hidden">
+    <span class="predict-text">🙈 預測模式中：先看看電路，猜猜看燈泡會不會亮、哪一顆比較亮？</span>
+    <button id="btn-reveal-predict" class="btn-reveal">✨ 揭曉結果</button>
+  </div>
+
+  <!-- 自訂確認對話框 -->
+  <div id="confirm-modal" class="hidden">
+    <div class="modal-card">
+      <h3>📄 開啟新畫布</h3>
+      <p>確定要清空目前畫布並開啟新檔嗎？尚未儲存的電路將會遺失。</p>
+      <div class="modal-actions">
+        <button id="btn-confirm-cancel" class="btn btn-ghost">取消</button>
+        <button id="btn-confirm-ok" class="btn btn-danger">確定清空</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 頂部工具列 -->
+  <header class="topbar">
+    <div class="topbar-group">
+            <!-- 檔案選單（純檔案讀寫） -->
+      <div class="menu-anchor">
+        <button id="btn-menu-file" class="btn btn-ghost"><span>📁</span><span class="hide-sm">檔案</span></button>
+        <div id="menu-file" class="dropdown-panel file-menu hidden">
+          <button id="act-new" class="menu-item"><span>📄</span><span>開啟新檔</span></button>
+          <button id="act-open" class="menu-item"><span>📂</span><span>開啟舊檔 (.json)</span></button>
+          <button id="act-save" class="menu-item"><span>💾</span><span>儲存 / 下載 (.json)</span></button>
+        </div>
+      </div>
+
+      <!-- 元件庫手風琴選單 -->
+      <div class="menu-anchor">
+        <button id="btn-menu-comp" class="btn btn-ghost"><span>➕</span><span class="hide-sm">元件庫</span></button>
+        <div id="menu-comp" class="dropdown-panel comp-menu hidden"></div>
+      </div>
+
+            <!-- 動態學段範本庫下拉鍵（外觀與清單隨「⚙️ 設定 → 🎛️ 模式」自動聯動） -->
+      <div class="menu-anchor">
+        <button id="btn-menu-templates" class="tpl-trigger-btn prof-elem" title="開啟目前學段的專屬範本庫">
+          <span id="tpl-trigger-icon">🌱</span>
+          <span id="tpl-trigger-label">國小探索</span>
+          <span class="tpl-trigger-caret">▾</span>
+        </button>
+        <div id="menu-templates" class="dropdown-panel tpl-menu hidden"></div>
+      </div>
+
+      <!-- 實物圖 ⇄ 電路符號切換（國小模式顯示） -->
+      <div id="visual-style-pill" class="mode-pill" title="切換實物造型與標準電路符號">
+        <button id="btn-vis-real" class="mode-pill-btn active-vis">🧸 實物</button>
+        <button id="btn-vis-sym" class="mode-pill-btn">📐 符號</button>
+      </div>
+    </div>
+
+    <!-- 中央編輯工具 / 模擬提示 -->
+    <div class="tool-strip">
+      <div id="edit-tools-group" style="display:flex;align-items:center;gap:4px;">
+        <button id="tool-select" class="tool-btn active" title="選擇 / 拖曳 / 單指平移">👆</button>
+        <button id="tool-box" class="tool-btn" title="框選多選元件">⬚</button>
+        <button id="tool-connect" class="tool-btn" title="連線模式">🔗</button>
+        <button id="tool-linemode" class="tool-btn-text" title="切換軟線/直角/直線">
+          <span id="linemode-icon">〰️</span><span id="linemode-text" class="hide-sm">軟線</span>
+        </button>
+        <button id="tool-delete" class="tool-btn" title="刪除模式">🗑️</button>
+        <div class="divider-v"></div>
+        <button id="btn-undo" class="tool-btn" title="復原 (Ctrl+Z)" disabled>↩️</button>
+        <button id="btn-redo" class="tool-btn" title="重做 (Ctrl+Y)" disabled>↪️</button>
+      </div>
+      <div id="sim-banner-inline" class="sim-banner-inline hidden">
+        🔬 模擬中：點燈泡／電池可看 X 光內部・點開關／測試物可切換・點電線看電流電壓
+      </div>
+    </div>
+
+    <!-- 右側：設定抽屜 + 電路小醫生 + 啟動模擬 -->
+    <div class="topbar-group">
+      <span id="student-edition-badge" class="student-pill hidden">🌱 學生探索版</span>
+      <button id="btn-toggle-settings" class="btn btn-diag" title="設定、可動式範本庫與學生純淨版匯出">
+        <span>⚙️</span><span class="hide-sm">設定</span>
+      </button>
+            <button id="btn-toggle-diag" class="btn btn-diag" title="點開查看離線電路小醫生診斷（外觀不劇透）">
+        <span>🩺</span><span id="btn-diag-label" class="hide-sm">小醫生</span>
+      </button>
+      <button id="btn-toggle-sim" class="btn btn-amber">
+        <span id="btn-sim-label">⚡ 啟動模擬</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- 連線中浮動提示 -->
+  <div id="connecting-badge" class="floating-bottom hidden">
+    <span>🔗 請點選目標接腳完成連線（靠近接腳會自動磁吸），或點空白處轉彎</span>
+    <button id="btn-cancel-wire">取消</button>
+  </div>
+
+  <!-- 選取元件／電線浮動快捷列（含老師隱藏故障開關） -->
+  <div id="selection-bar" class="floating-bottom hidden">
+    <span id="selection-count" style="font-size:12px;font-weight:700;color:#475569;padding:0 6px;">已選取 1 個元件</span>
+    <select id="sel-material-picker" class="mat-select hidden" title="選擇導電測試材質"></select>
+    <button id="btn-toggle-fault" class="btn btn-fault hidden" style="min-height:36px;padding:6px 12px;" title="老師限定：設定隱藏故障，模擬時外觀正常不破梗">🕵️ 隱藏故障：正常</button>
+    <button id="btn-rotate-sel" class="btn btn-primary" style="min-height:36px;padding:6px 12px;">🔄 旋轉 90°</button>
+    <button id="btn-delete-sel" class="btn btn-danger" style="min-height:36px;padding:6px 12px;">🗑️ 刪除</button>
+    <button id="btn-clear-sel" class="btn btn-ghost" style="min-height:36px;padding:6px 10px;">✖</button>
+  </div>
+
+  <!-- 模擬模式底部課堂控制列 -->
+  <div id="sim-control-bar" class="floating-bottom hidden">
+    <div class="sim-row">
+      <div id="sim-status-text" class="sim-status-pill">正在分析迴路...</div>
+      <!-- 進階模式才顯示 AC 相位切換 -->
+      <div id="adv-phase-group" class="seg-group hidden">
+        <button data-phase="auto" class="seg-btn phase-btn active">🔄 AC 自動</button>
+        <button data-phase="pos" class="seg-btn phase-btn">🟡 正半週 (+)</button>
+        <button data-phase="neg" class="seg-btn phase-btn">🔵 負半週 (-)</button>
+      </div>
+      <!-- 真 3D 視角與模式切換 -->
+      <div id="cam-3d-group" class="cam-btn-group">
+        <button id="btn-toggle-3d" class="cam-btn active" title="切換真 3D 互動桌與 2D 平面">🧊 真 3D</button>
+        <button id="btn-cam-iso" class="cam-btn" title="預設斜角 3D">🎥 斜角</button>
+        <button id="btn-cam-side" class="cam-btn" title="低角度看燈泡側邊螺紋">👀 側視</button>
+        <button id="btn-cam-top" class="cam-btn" title="正上方俯視數線">📐 俯視</button>
+        <button id="btn-cam-spin" class="cam-btn" title="360° 自動慢轉展示">🔄 慢轉</button>
+      </div>
+    </div>
+    <div class="sim-row sim-row-sep">
+      <div style="display:flex;flex-wrap:wrap;gap:6px;">
+        <button id="btn-sim-pause" class="mini-btn">⏸️ 暫停</button>
+        <button id="btn-sim-speed" class="mini-btn">🐇 正常速度</button>
+        <!-- 國小課堂三神器 -->
+        <button id="btn-sim-xray" class="mini-btn" title="開啟後點任一國小元件即可打開內部 X 光透視窗">🔬 X光透視</button>
+        <button id="btn-sim-detach" class="mini-btn" title="點任一元件或電線即可暫時拔除／裝回">✂️ 快拆：關</button>
+        <button id="btn-sim-predict" class="mini-btn" title="先藏住結果讓全班預測">🙈 預測遮罩</button>
+        <button id="btn-sim-rainbow" class="mini-btn" title="用不同顏色標出獨立通路數">🌈 通路透視</button>
+        <!-- 進階 EMI -->
+        <button id="btn-sim-emi" class="mini-btn purple hidden">✨ EMI 濾波層：開</button>
+      </div>
+      <div id="sim-hairdryer-controls" class="hidden" style="display:flex;flex-wrap:wrap;gap:6px;">
+        <button data-gear="0" class="mini-btn gear-btn">0檔(關)</button>
+        <button data-gear="1" class="mini-btn gear-btn">1檔(溫風-半波)</button>
+        <button data-gear="2" class="mini-btn gear-btn amber">2檔(熱風-全波)</button>
+        <button id="btn-sim-thermo" class="mini-btn emerald">🌡️ 溫控：正常</button>
+      </div>
+      <!-- 國小通電時間與電池放電快轉組 -->
+      <div id="elem-time-group" class="time-ctrl-group hidden">
+        <span id="sim-clock-pill" class="time-clock-pill" title="累積通電時間">⏱️ 00:00</span>
+        <button id="btn-sim-timerate" class="mini-btn" title="切換通電時間流速，觀察電池電壓逐漸下降">⏩ 時間：靜止</button>
+        <button id="btn-sim-jump1h" class="mini-btn" title="一次快轉 1 小時觀察電池壓降與亮度變化">⏭️ +1小時</button>
+        <button id="btn-sim-reset-batt" class="mini-btn emerald" title="換上全新電池並歸零通電時間">🔋 換新電池</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 右側離線診斷抽屜面板 -->
+  <aside id="diag-drawer">
+    <div class="diag-header">
+      <h3 id="diag-drawer-title">🩺 電路小醫生</h3>
+      <div style="display:flex;gap:6px;">
+        <button id="btn-diag-rescan" class="mini-btn" title="重新掃描">🔄 重新檢查</button>
+        <button id="btn-diag-close" class="mini-btn" title="關閉面板">✖</button>
+      </div>
+    </div>
+    <div class="diag-summary">
+      <div class="diag-stat"><div id="diag-cnt-err" class="num" style="color:#dc2626;">0</div><div class="lbl">🔴 危險警報</div></div>
+      <div class="diag-stat"><div id="diag-cnt-warn" class="num" style="color:#d97706;">0</div><div class="lbl">🟡 小提醒</div></div>
+      <div class="diag-stat"><div id="diag-cnt-info" class="num" style="color:#0284c7;">0</div><div class="lbl">💡 發現筆記</div></div>
+    </div>
+    <div id="diag-list" class="diag-list"></div>
+  </aside>
+
+  <!-- V4.7.1 右側 4 分頁「⚙️ 設定與教具管理抽屜」 -->
+  <aside id="settings-drawer">
+    <div class="diag-header">
+      <h3>⚙️ 設定與教具管理</h3>
+      <button id="btn-settings-close" class="mini-btn" title="關閉設定抽屜">✖</button>
+    </div>
+    <div class="settings-tabs">
+      <button class="settings-tab-btn active" data-stab="profile">🎛️ 模式</button>
+      <button class="settings-tab-btn" data-stab="templates">📚 範本庫</button>
+      <button class="settings-tab-btn" data-stab="canvas">📐 畫布</button>
+      <button class="settings-tab-btn" data-stab="share">🛠️ 分享</button>
+    </div>
+    <div class="settings-body">
+      <div class="settings-pane" data-spane="profile">
+        <div class="set-sec-title">學段配置檔（快速預設）</div>
+        <div id="settings-profile-cards" class="profile-card-grid"></div>
+        <div class="set-sec-title" style="margin-top:14px;">細部功能開關（自由混搭）</div>
+        <div id="settings-flags-list" class="flags-list"></div>
+      </div>
+
+      <div class="settings-pane hidden" data-spane="templates">
+        <label class="lock-bar">
+          <span>🔒 課堂鎖定模式（上課防誤刪／誤改）</span>
+          <input type="checkbox" id="chk-classroom-lock" />
+        </label>
+        <div class="set-card">
+          <div class="set-sec-title">📌 將目前畫布存入範本庫</div>
+          <input type="text" id="tpl-save-title" class="set-input" placeholder="輸入範本名稱（如：串並聯對比、故障考題）" />
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
+            <select id="tpl-save-cat" class="set-input">
+              <option value="elementary">🌱 國小探索</option>
+              <option value="middle">🧪 國高中理化</option>
+              <option value="advanced">📐 大學電路</option>
+            </select>
+            <input type="text" id="tpl-save-note" class="set-input" placeholder="教學備註（選填）" />
+          </div>
+          <button id="btn-save-custom-tpl" class="btn btn-primary" style="width:100%;min-height:38px;">📌 存入可動式範本庫</button>
+        </div>
+
+        <div class="set-sec-title" style="margin-top:12px;">我的自訂範本清單</div>
+        <div id="custom-tpl-list" class="custom-tpl-list"></div>
+
+        <div class="set-card" style="margin-top:12px;">
+          <div class="set-sec-title">📦 跨裝置同步（電腦 ⇄ 平板 iOS）</div>
+          <p class="set-hint">在電腦備課排好一整學期的範本與故障題，匯出成一個題庫包丟到 iPad 匯入即可秒同步。</p>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
+            <button id="btn-export-pack" class="btn btn-ghost" style="min-height:36px;">📦 匯出題庫包</button>
+            <button id="btn-import-pack" class="btn btn-ghost" style="min-height:36px;">📥 匯入題庫包</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="settings-pane hidden" data-spane="canvas">
+        <div class="set-card">
+          <div class="set-sec-title">🖼️ 電路圖即時匯出（簡報／講義適用）</div>
+          <p class="set-hint">直接將目前畫布上的電路匯出為乾淨向量檔或 2x 高解析透明背景圖片，貼進 PPT 或學習單不失真。</p>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+            <button id="btn-export-svg" class="btn btn-primary" style="min-height:38px;">📐 匯出 SVG</button>
+            <button id="btn-export-png" class="btn btn-emerald" style="min-height:38px;">🖼️ 透明 PNG</button>
+          </div>
+        </div>
+        <div class="set-card" style="margin-top:12px;background:#f8fafc;">
+          <div class="set-sec-title">🔬 V5.0 實體洗板工作站預留區</div>
+          <p class="set-hint" style="margin:0;">下一階段將在此開放：真實毫米 (mm) 畫布框（50×70mm / A5 / A4）、2.54mm (100 mil) 標準腳距對齊、純黑感光洗板遮罩、水平鏡像與 50.0mm 校正尺。</p>
+        </div>
+      </div>
+
+      <div class="settings-pane hidden" data-spane="share">
+        <div class="set-card" style="border-color:#c7d2fe;background:#eef2ff;">
+          <div class="set-sec-title" style="color:#3730a3;">🚀 一鍵匯出「學生純淨版 HTML」</div>
+          <p class="set-hint" style="color:#4338ca;">專為 Google Classroom 與學校 iPad 設計：產出 100% 離線獨立單檔，保留空白畫布自由組裝與非鎖定範本選單，自動隱藏老師備課與故障設定！</p>
+          <label class="set-mini-lbl">目標學段版本</label>
+          <select id="exp-student-tier" class="set-input">
+            <option value="elementary">🌱 國小探索學生版（隱藏進階元件與設定）</option>
+            <option value="middle">🧪 國高中理化學生版（含電阻／二極體）</option>
+            <option value="advanced">📐 大學電路繪圖版（進階元件全開）</option>
+          </select>
+          <label class="set-mini-lbl">輸出網頁標題</label>
+          <input type="text" id="exp-student-title" class="set-input" value="互動電路實驗室（國小探索學生版）" />
+          <div style="display:flex;align-items:center;justify-content:space-between;margin-top:4px;">
+            <span class="set-mini-lbl" style="margin:0;">勾選要打包進學生版的範本：</span>
+            <div style="display:flex;gap:4px;">
+              <button id="btn-exp-select-all" class="mini-btn" style="padding:3px 7px;font-size:11px;">全選</button>
+              <button id="btn-exp-select-none" class="mini-btn" style="padding:3px 7px;font-size:11px;">全不選</button>
+            </div>
+          </div>
+          <div id="export-tpl-checklist" class="export-checklist"></div>
+          <div class="exp-guarantee">✅ 保留空白畫布自由拖曳 ｜ ✅ 範本可自由點選 ｜ 🔒 隱藏備課與故障開關</div>
+          <button id="btn-export-student-html" class="btn btn-primary" style="width:100%;min-height:40px;margin-top:6px;">🚀 匯出離線學生純淨版 (.html)</button>
+        </div>
+
+        <div class="set-card" style="margin-top:12px;">
+          <div class="set-sec-title">🛠️ 本機儲存空間維護</div>
+          <div id="settings-storage-stat" class="set-hint" style="margin-bottom:8px;">檢查中...</div>
+          <button id="btn-reset-settings" class="btn btn-ghost" style="width:100%;min-height:36px;">🔄 重設介面設定（保留自訂範本）</button>
+        </div>
+      </div>
+    </div>
+  </aside>
+
+
+  <!-- 右下角縮放控制 -->
+  <div class="zoom-box">
+    <button id="btn-zoom-in" title="放大">➕</button>
+    <button id="btn-zoom-reset" title="適合視窗">100%</button>
+    <button id="btn-zoom-out" title="縮小">➖</button>
+  </div>
+
+  <!-- SVG 向量畫布（包在 3D 透視舞台內） -->
+  <div id="canvas-stage">
+    <canvas id="canvas-3d" class="hidden"></canvas>
+    <svg id="canvas-svg">
+      <defs>
+        <pattern id="dot-grid" width="20" height="20" patternUnits="userSpaceOnUse">
+          <circle id="dot-grid-circle" cx="2" cy="2" r="1.2" fill="#cbd5e1" />
+        </pattern>
+        <filter id="node-shadow" x="-30%" y="-30%" width="160%" height="160%">
+          <feDropShadow dx="1" dy="2" stdDeviation="2.5" flood-opacity="0.25" />
+        </filter>
+        <filter id="desk-25d-shadow" x="-40%" y="-40%" width="180%" height="180%">
+          <feDropShadow dx="0" dy="9" stdDeviation="5" flood-color="#020617" flood-opacity="0.58" />
+        </filter>
+        <radialGradient id="bulb-glow-grad" cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stop-color="#fef08a" stop-opacity="0.95" />
+          <stop offset="45%" stop-color="#facc15" stop-opacity="0.45" />
+          <stop offset="100%" stop-color="#f59e0b" stop-opacity="0" />
+        </radialGradient>
+      </defs>
+      <rect width="100%" height="100%" fill="url(#dot-grid)" />
+      <g id="viewport">
+        <g id="layer-wire-shadows"></g>
+        <g id="layer-edges"></g>
+        <g id="layer-balls"></g>
+        <g id="layer-preview"></g>
+        <g id="layer-selection"></g>
+        <g id="layer-nodes"></g>
+        <g id="layer-locate"></g>
+      </g>
+    </svg>
+  </div>
+
+  <!-- 1. 核心狀態層（建立 window.CircuitApp 命名空間） -->
+  <script id="circuit-build-config">window.__CIRCUIT_BUILD_CONFIG__ = null;</script>
+  <script src="engine/state.js"></script>
+
+  <!-- 2. 資料庫層（元件庫、導電材質、內建教學範本） -->
+  <script src="data/materials.js"></script>
+  <script src="data/components_adv.js"></script>
+  <script src="data/components_elem.js"></script>
+  <script src="data/templates.js"></script>
+
+  <!-- 3. 物理與診斷核心層 -->
+  <script src="engine/solver_ac.js"></script>
+  <script src="engine/solver_dc.js"></script>
+  <script src="engine/diagnostics.js"></script>
+
+  <!-- 4. 視覺渲染層 -->
+  <script src="render/view_25d.js"></script>
+  <script src="render/models_3d.js"></script>
+  <script src="render/view_3d.js"></script>
+  <script src="render/xray_modal.js"></script>
+  <script src="render/svg_canvas.js"></script>
+
+  <!-- 5. 操作與介面互動層（最後載入並啟動 initApp） -->
+  <script src="ui/diag_drawer.js"></script>
+  <script src="ui/interactions.js"></script>
+  <script src="ui/settings_drawer.js"></script>
+  <script src="ui/toolbar.js"></script>
+</body>
+</html>

@@ -1,0 +1,30 @@
+/* ============================================================
+   styles/canvas_2d.css — 2D SVG 畫布與電流／短路／定位動畫
+   ============================================================ */
+/* SVG 畫布 */
+#canvas-svg {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+  cursor: grab;
+}
+#canvas-svg.grabbing { cursor: grabbing; }
+#canvas-svg.crosshair { cursor: crosshair; }
+
+/* 動畫：短路閃爍與定位圈 */
+@keyframes shortPulse {
+  0%, 100% { stroke: #ef4444; stroke-width: 5.5; opacity: 1; }
+  50% { stroke: #fca5a5; stroke-width: 7.5; opacity: 0.75; }
+}
+.short-wire-anim { animation: shortPulse 0.75s ease-in-out infinite; }
+@keyframes pulseBadge {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.12); }
+}
+@keyframes locatePing {
+  0% { r: 18; opacity: 0.95; stroke-width: 4; }
+  100% { r: 62; opacity: 0; stroke-width: 1; }
+}
+.locate-ring { animation: locatePing 0.9s ease-out 2; pointer-events: none; }
