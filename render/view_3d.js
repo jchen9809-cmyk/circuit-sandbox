@@ -18,12 +18,16 @@
 
   let canvas = null;
   let ctx = null;
+  let viewW = window.innerWidth || 1024;
+  let viewH = window.innerHeight || 768;
+  let viewDpr = Math.min(window.devicePixelRatio || 1, 2);
+  let tableBounds = { cx: 380, cy: 340, halfW: 460, halfH: 320 };
   let hitNodes = [];
   let hitEdges = [];
   let dragState = null;
   const touchPts = new Map();
-  let pinchDist0 = null;
-  let pinchCamDist0 = null;
+  let pinchState = null;
+  let pinchCooldownUntil = 0;
 
   function init3D() {
     canvas = document.getElementById('canvas-3d');
@@ -32,21 +36,49 @@
     bind3DEvents();
     resizeCanvas();
     window.addEventListener('resize', resizeCanvas);
+    window.addEventListener('orientationchange', () => setTimeout(resizeCanvas, 120));
   }
 
   function resizeCanvas() {
     if (!canvas) return;
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const w = window.innerWidth;
-    const h = window.innerHeight;
-    canvas.width = Math.floor(w * dpr);
-    canvas.height = Math.floor(h * dpr);
-    canvas.style.width = w + 'px';
-    canvas.style.height = h + 'px';
-    if (ctx) ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    viewDpr = Math.min(window.devicePixelRatio || 1, 2);
+    const rect = canvas.getBoundingClientRect();
+    const w = Math.max(1, Math.round(rect.width || window.innerWidth || 1024));
+    const h = Math.max(1, Math.round(rect.height || window.innerHeight || 768));
+    viewW = w;
+    viewH = h;
+    canvas.width = Math.floor(w * viewDpr);
+    canvas.height = Math.floor(h * viewDpr);
+    if (ctx) ctx.setTransform(viewDpr, 0, 0, viewDpr, 0, 0);
+    if (state.view3d) render3DFrame();
+  }
+
+  function updateTableBounds() {
+    if (!state.nodes.length) {
+      tableBounds = { cx: 380, cy: 340, halfW: 460, halfH: 320 };
+      return;
+    }
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    state.nodes.forEach(n => {
+      minX = Math.min(minX, n.x); maxX = Math.max(maxX, n.x);
+      minY = Math.min(minY, n.y); maxY = Math.max(maxY, n.y);
+    });
+    const cx = (minX + maxX) / 2;
+    const cy = (minY + maxY) / 2;
+    const halfW = Math.max(460, (maxX - minX) / 2 + 240);
+    const halfH = Math.max(320, (maxY - minY) / 2 + 220);
+    tableBounds = { cx, cy, halfW, halfH };
+  }
+
+  function clampCameraCenter() {
+    const padX = tableBounds.halfW + 260;
+    const padY = tableBounds.halfH + 260;
+    cam.cx = Math.max(tableBounds.cx - padX, Math.min(tableBounds.cx + padX, cam.cx));
+    cam.cy = Math.max(tableBounds.cy - padY, Math.min(tableBounds.cy + padY, cam.cy));
   }
 
   function centerCameraOnCircuit() {
+    updateTableBounds();
     if (!state.nodes.length) {
       cam.cx = 380; cam.cy = 340; cam.dist = 620; cam.baseDist = 620;
       syncZoomBadge3D();
@@ -77,7 +109,7 @@
   function zoom3D(factor) {
     if (!state.view3d) return;
     // factor > 1 代表放大（拉近相機，cam.dist 變小）
-    cam.dist = Math.max(220, Math.min(1600, cam.dist / factor));
+    cam.dist = Math.max(180, Math.min(1600, cam.dist / factor));
     syncZoomBadge3D();
     render3DFrame();
   }
@@ -105,7 +137,7 @@
 
     const badge = document.getElementById('desk-badge');
     if (badge) {
-      badge.textContent = '🧊 真 3D 實驗桌（左鍵拖曳旋轉・右鍵平移・點電線看數據）';
+      badge.textContent = '🧊 真 3D 實驗桌（單指/左鍵旋轉・雙指/右鍵平移・滾輪指哪放哪・點電線量測）';
       badge.classList.toggle('hidden', !state.view3d || Boolean(state.inspectedEdgeId));
     }
 
@@ -125,8 +157,8 @@
   // - 相機在上方俯視實驗桌，畫面中心放在視窗高度 46% 處（完美避開底部控制列）
   // ====================================================================
   function project(wx, wy, wz) {
-    const w = window.innerWidth;
-    const h = window.innerHeight;
+    const w = viewW;
+    const h = viewH;
     const X = wx - cam.cx;
     const Y = -(wy - cam.cy); // +Y = 畫面遠處(桌面上方), -Y = 靠近觀察者(桌面下方)
     const Z = wz - 16;
@@ -147,6 +179,44 @@
       depth: safeZ,
       scale
     };
+  }
+
+  // V4.7.4 解析解射線－桌面反投影 (Ray-Plane Unprojection, wz = 16 => Z = 0)
+  // 用於電腦「以滑鼠游標為中心縮放」、1:1 抓取平移、與平板「雙指中點同步縮放＋平移」
+  function unprojectToTable(sx, sy) {
+    const ux = (sx - viewW / 2) / cam.fov;
+    const vy = (viewH * 0.46 - sy) / cam.fov;
+    const cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch);
+    const denom = sp - vy * cp;
+    // 地平線保護：低仰角指到桌面上方天空區時回傳 null，避免發散飛出界
+    if (denom <= 0.14) return null;
+    const ry = (vy * cam.dist) / denom;
+    const camZ = cam.dist + ry * cp;
+    if (camZ <= 95 || Math.abs(ry) > 2600) return null;
+    const rx = ux * camZ;
+    const cy = Math.cos(cam.yaw), syYaw = Math.sin(cam.yaw);
+    const X = rx * cy + ry * syYaw;
+    const Y = -rx * syYaw + ry * cy;
+    return {
+      x: cam.cx + X,
+      y: cam.cy - Y
+    };
+  }
+
+  function zoom3DAtScreenPoint(sx, sy, distMultiplier) {
+    const anchor = unprojectToTable(sx, sy);
+    const nextDist = Math.max(180, Math.min(1600, cam.dist * distMultiplier));
+    cam.dist = nextDist;
+    if (anchor) {
+      const after = unprojectToTable(sx, sy);
+      if (after) {
+        cam.cx += (anchor.x - after.x);
+        cam.cy += (anchor.y - after.y);
+        clampCameraCenter();
+      }
+    }
+    syncZoomBadge3D();
+    render3DFrame();
   }
 
   function localToWorld(node, lx, ly, lz) {
@@ -273,16 +343,20 @@
   }
 
   function drawLabTable() {
-    const halfW = 460, halfH = 320, thick = 18;
+    const tcx = tableBounds.cx;
+    const tcy = tableBounds.cy;
+    const halfW = tableBounds.halfW;
+    const halfH = tableBounds.halfH;
+    const thick = 18;
     const c = [
-      { x: cam.cx - halfW, y: cam.cy - halfH, z: 0 },
-      { x: cam.cx + halfW, y: cam.cy - halfH, z: 0 },
-      { x: cam.cx + halfW, y: cam.cy + halfH, z: 0 },
-      { x: cam.cx - halfW, y: cam.cy + halfH, z: 0 },
-      { x: cam.cx - halfW, y: cam.cy - halfH, z: -thick },
-      { x: cam.cx + halfW, y: cam.cy - halfH, z: -thick },
-      { x: cam.cx + halfW, y: cam.cy + halfH, z: -thick },
-      { x: cam.cx - halfW, y: cam.cy + halfH, z: -thick }
+      { x: tcx - halfW, y: tcy - halfH, z: 0 },
+      { x: tcx + halfW, y: tcy - halfH, z: 0 },
+      { x: tcx + halfW, y: tcy + halfH, z: 0 },
+      { x: tcx - halfW, y: tcy + halfH, z: 0 },
+      { x: tcx - halfW, y: tcy - halfH, z: -thick },
+      { x: tcx + halfW, y: tcy - halfH, z: -thick },
+      { x: tcx + halfW, y: tcy + halfH, z: -thick },
+      { x: tcx - halfW, y: tcy + halfH, z: -thick }
     ];
     const sides = [
       { pts: [c[0], c[1], c[5], c[4]], col: '#1e293b' },
@@ -301,13 +375,13 @@
     ctx.lineWidth = 1;
     const step = 60;
     for (let x = -halfW + step; x < halfW; x += step) {
-      const a = project(cam.cx + x, cam.cy - halfH, 0.3);
-      const b = project(cam.cx + x, cam.cy + halfH, 0.3);
+      const a = project(tcx + x, tcy - halfH, 0.3);
+      const b = project(tcx + x, tcy + halfH, 0.3);
       ctx.beginPath(); ctx.moveTo(a.sx, a.sy); ctx.lineTo(b.sx, b.sy); ctx.stroke();
     }
     for (let y = -halfH + step; y < halfH; y += step) {
-      const a = project(cam.cx - halfW, cam.cy + y, 0.3);
-      const b = project(cam.cx + halfW, cam.cy + y, 0.3);
+      const a = project(tcx - halfW, tcy + y, 0.3);
+      const b = project(tcx + halfW, tcy + y, 0.3);
       ctx.beginPath(); ctx.moveTo(a.sx, a.sy); ctx.lineTo(b.sx, b.sy); ctx.stroke();
     }
     ctx.restore();
@@ -516,10 +590,27 @@
 
   function render3DFrame() {
     if (!state.view3d || !ctx || !canvas) return;
-    const w = window.innerWidth;
-    const h = window.innerHeight;
+    // 自動檢查實際畫布物理尺寸，避免 iPad 旋轉或視窗工具列收合造成黑塊與藍色階梯殘影
+    const rect = canvas.getBoundingClientRect();
+    const curW = Math.max(1, Math.round(rect.width || window.innerWidth || viewW));
+    const curH = Math.max(1, Math.round(rect.height || window.innerHeight || viewH));
+    if (Math.abs(curW - viewW) > 2 || Math.abs(curH - viewH) > 2) {
+      viewDpr = Math.min(window.devicePixelRatio || 1, 2);
+      viewW = curW;
+      viewH = curH;
+      canvas.width = Math.floor(curW * viewDpr);
+      canvas.height = Math.floor(curH * viewDpr);
+    }
 
-    if (cam.autoSpin && !dragState) {
+    // 強制清空整張實體像素緩衝區，杜絕殘影
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.setTransform(viewDpr, 0, 0, viewDpr, 0, 0);
+
+    const w = viewW;
+    const h = viewH;
+
+    if (cam.autoSpin && !dragState && !pinchState) {
       cam.yaw += 0.0055;
     }
 
@@ -553,51 +644,114 @@
     drawWiresAndBalls3D(nodeMap, maskActive);
   }
 
+  function distToSegment2D(px, py, ax, ay, bx, by) {
+    const vx = bx - ax, vy = by - ay;
+    const l2 = vx * vx + vy * vy;
+    if (l2 < 1e-6) return Math.hypot(px - ax, py - ay);
+    const t = Math.max(0, Math.min(1, ((px - ax) * vx + (py - ay) * vy) / l2));
+    return Math.hypot(px - (ax + t * vx), py - (ay + t * vy));
+  }
+
+  function getCanvasLocalPt(e) {
+    const rect = canvas.getBoundingClientRect();
+    return { x: e.clientX - rect.left, y: e.clientY - rect.top };
+  }
+
   function bind3DEvents() {
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
     canvas.addEventListener('pointerdown', (e) => {
-      canvas.setPointerCapture(e.pointerId);
-      touchPts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      e.preventDefault();
+      if (canvas.setPointerCapture) {
+        try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
+      }
+      const pt = getCanvasLocalPt(e);
+      touchPts.set(e.pointerId, pt);
+
       if (touchPts.size === 2) {
         dragState = null;
         const [p1, p2] = [...touchPts.values()];
-        pinchDist0 = Math.hypot(p2.x - p1.x, p2.y - p1.y) || 1;
-        pinchCamDist0 = cam.dist;
+        const mid0 = { x: (p1.x + p2.x) / 2, y: (p1.y + p2.y) / 2 };
+        pinchState = {
+          dist0: Math.hypot(p2.x - p1.x, p2.y - p1.y) || 1,
+          camDist0: cam.dist,
+          mid0,
+          cx0: cam.cx,
+          cy0: cam.cy,
+          world0: unprojectToTable(mid0.x, mid0.y)
+        };
         return;
       }
-      const isPan = e.button === 2 || e.shiftKey;
+      if (touchPts.size > 2) return;
+      if (performance.now() < pinchCooldownUntil) return;
+
+      const isPan = e.button === 2 || e.button === 1 || e.shiftKey;
       dragState = {
+        pid: e.pointerId,
+        pointerType: e.pointerType,
         isPan,
-        x0: e.clientX, y0: e.clientY,
+        x0: pt.x, y0: pt.y,
         yaw0: cam.yaw, pitch0: cam.pitch,
         cx0: cam.cx, cy0: cam.cy,
+        panWorld0: isPan ? unprojectToTable(pt.x, pt.y) : null,
         moved: false
       };
     });
 
     canvas.addEventListener('pointermove', (e) => {
-      if (touchPts.has(e.pointerId)) touchPts.set(e.pointerId, { x: e.clientX, y: e.clientY });
-      if (touchPts.size === 2 && pinchDist0) {
+      const pt = getCanvasLocalPt(e);
+      if (touchPts.has(e.pointerId)) touchPts.set(e.pointerId, pt);
+
+      // 平板雙指：同步以雙指中點為中心縮放＋1:1 平移桌面！
+      if (touchPts.size === 2 && pinchState) {
+        e.preventDefault();
         const [p1, p2] = [...touchPts.values()];
         const d = Math.hypot(p2.x - p1.x, p2.y - p1.y) || 1;
-        cam.dist = Math.max(220, Math.min(1600, pinchCamDist0 * (pinchDist0 / d)));
-        syncZoomBadge3D();
-        render3DFrame();
-        return;
-      }
-      if (!dragState) return;
-      const dx = e.clientX - dragState.x0;
-      const dy = e.clientY - dragState.y0;
-      if (Math.hypot(dx, dy) > 5) dragState.moved = true;
-      if (dragState.moved) {
-        if (dragState.isPan) {
+        const mid = { x: (p1.x + p2.x) / 2, y: (p1.y + p2.y) / 2 };
+        cam.dist = Math.max(180, Math.min(1600, pinchState.camDist0 * (pinchState.dist0 / d)));
+
+        const worldNow = unprojectToTable(mid.x, mid.y);
+        if (pinchState.world0 && worldNow) {
+          cam.cx += (pinchState.world0.x - worldNow.x);
+          cam.cy += (pinchState.world0.y - worldNow.y);
+          clampCameraCenter();
+        } else {
+          // 低俯角天空區退回螢幕差值平移
+          const dx = mid.x - pinchState.mid0.x;
+          const dy = mid.y - pinchState.mid0.y;
           const factor = cam.dist / cam.fov;
           const worldDx = dx * factor;
           const worldDy = dy * factor / Math.max(0.35, Math.sin(cam.pitch));
           const c = Math.cos(cam.yaw), s = Math.sin(cam.yaw);
-          cam.cx = dragState.cx0 - (worldDx * c + worldDy * s);
-          cam.cy = dragState.cy0 - (-worldDx * s + worldDy * c);
+          cam.cx = pinchState.cx0 - (worldDx * c + worldDy * s);
+          cam.cy = pinchState.cy0 - (-worldDx * s + worldDy * c);
+          clampCameraCenter();
+        }
+        syncZoomBadge3D();
+        render3DFrame();
+        return;
+      }
+
+      if (!dragState || dragState.pid !== e.pointerId) return;
+      const dx = pt.x - dragState.x0;
+      const dy = pt.y - dragState.y0;
+      if (Math.hypot(dx, dy) > (dragState.pointerType === 'touch' ? 7 : 5)) dragState.moved = true;
+      if (dragState.moved) {
+        if (dragState.isPan) {
+          const worldNow = dragState.panWorld0 ? unprojectToTable(pt.x, pt.y) : null;
+          if (dragState.panWorld0 && worldNow) {
+            cam.cx += (dragState.panWorld0.x - worldNow.x);
+            cam.cy += (dragState.panWorld0.y - worldNow.y);
+            clampCameraCenter();
+          } else {
+            const factor = cam.dist / cam.fov;
+            const worldDx = dx * factor;
+            const worldDy = dy * factor / Math.max(0.35, Math.sin(cam.pitch));
+            const c = Math.cos(cam.yaw), s = Math.sin(cam.yaw);
+            cam.cx = dragState.cx0 - (worldDx * c + worldDy * s);
+            cam.cy = dragState.cy0 - (-worldDx * s + worldDy * c);
+            clampCameraCenter();
+          }
         } else {
           cam.yaw = dragState.yaw0 + dx * 0.0085;
           cam.pitch = Math.max(0.18, Math.min(1.52, dragState.pitch0 + dy * 0.0075));
@@ -607,38 +761,54 @@
     });
 
     const handleUp = (e) => {
+      const wasPinching = Boolean(pinchState);
       touchPts.delete(e.pointerId);
-      if (touchPts.size < 2) pinchDist0 = null;
-      if (dragState && !dragState.moved) {
-        handle3DClick(e.clientX, e.clientY);
+      if (touchPts.size < 2) {
+        if (wasPinching) {
+          pinchCooldownUntil = performance.now() + 240;
+          dragState = null;
+        }
+        pinchState = null;
       }
-      dragState = null;
+      if (dragState && dragState.pid === e.pointerId) {
+        if (!dragState.moved && performance.now() >= pinchCooldownUntil) {
+          const pt = getCanvasLocalPt(e);
+          handle3DClick(pt.x, pt.y, dragState.pointerType);
+        }
+        dragState = null;
+      }
     };
     canvas.addEventListener('pointerup', handleUp);
     canvas.addEventListener('pointercancel', handleUp);
 
+    // 電腦版滾輪：以滑鼠游標所在桌面點為中心縮放（指哪放哪！）
     canvas.addEventListener('wheel', (e) => {
       e.preventDefault();
-      cam.dist = Math.max(220, Math.min(1600, cam.dist * (e.deltaY > 0 ? 1.09 : 0.91)));
-      syncZoomBadge3D();
-      render3DFrame();
+      const pt = getCanvasLocalPt(e);
+      const mult = e.deltaY > 0 ? 1.1 : (1 / 1.1);
+      zoom3DAtScreenPoint(pt.x, pt.y, mult);
     }, { passive: false });
   }
 
-  function handle3DClick(cx, cy) {
-    // 1. 先檢查是否點到 3D 電線（若不在元件正中心，優先讓老師/學生點電線量測！）
-    let bestEdge = null, bestDist = 15;
+  function handle3DClick(cx, cy, pointerType) {
+    const isTouch = pointerType === 'touch';
+
+    // 1. 先以「點到線段最短距離」偵測 3D 電線（大幅放寬平板觸控熱區至 32px）
+    let bestEdge = null;
+    let bestDist = isTouch ? 32 : 22;
     for (const he of hitEdges) {
-      for (const p of he.pts2d) {
-        const d = Math.hypot(cx - p.sx, cy - p.sy);
+      const pts = he.pts2d;
+      for (let i = 0; i < pts.length - 1; i++) {
+        const d = distToSegment2D(cx, cy, pts[i].sx, pts[i].sy, pts[i + 1].sx, pts[i + 1].sy);
         if (d < bestDist) { bestDist = d; bestEdge = he.edge; }
       }
     }
 
-    // 2. 檢查是否點到 3D 元件
+    // 2. 檢查是否點到 3D 元件核心（元件由近到遠排序）
     const sortedHits = [...hitNodes].sort((a, b) => a.depth - b.depth);
     for (const h of sortedHits) {
-      if (Math.hypot(cx - h.sx, cy - h.sy) <= h.r) {
+      const hitR = isTouch ? h.r + 5 : h.r;
+      if (Math.hypot(cx - h.sx, cy - h.sy) <= hitR) {
         App.render.handleSimNodeTap(h.node);
         render3DFrame();
         return;
@@ -685,6 +855,7 @@
     zoom3D,
     reset3DZoom,
     syncZoomBadge3D,
+    resize3DCanvas: resizeCanvas,
     _cam3d: cam,
     _project3d: project
   });

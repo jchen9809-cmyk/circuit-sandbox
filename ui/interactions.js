@@ -7,6 +7,29 @@
   const state = App.state;
 
   function bindCanvasInteractions() {
+    let pinch2DCooldownUntil = 0;
+
+    // V4.7.4 全域防止 iPadOS / iOS WebKit 原生雙指網頁縮放與雙擊爆框
+    ['gesturestart', 'gesturechange', 'gestureend'].forEach(evtName => {
+      document.addEventListener(evtName, (ev) => { ev.preventDefault(); }, { passive: false });
+    });
+    document.addEventListener('dblclick', (ev) => {
+      if (!ev.target.closest('input, textarea, select')) {
+        ev.preventDefault();
+      }
+    }, { passive: false });
+    if (window.visualViewport) {
+      const syncViewport = () => {
+        if (window.scrollX !== 0 || window.scrollY !== 0) window.scrollTo(0, 0);
+        if (state.view3d && App.render.resize3DCanvas) {
+          App.render.resize3DCanvas();
+          if (App.render.render3DFrame) App.render.render3DFrame();
+        }
+      };
+      window.visualViewport.addEventListener('resize', syncViewport);
+      window.visualViewport.addEventListener('scroll', syncViewport);
+    }
+
     // ============================================================
     App.dom.svgEl.addEventListener('pointerdown', (e) => {
       App.ui.closeAllMenus();
@@ -24,6 +47,7 @@
         return;
       }
       if (App.runtime.pointers.size > 2) return;
+      if (performance.now() < pinch2DCooldownUntil) return;
 
       const anchorEl = e.target.closest('.anchor-hit');
       if (anchorEl && !state.isSimulating && state.mode === 'connect') {
@@ -191,8 +215,17 @@
     });
 
     function endPointer(e) {
+      const wasPinching = Boolean(App.runtime.pinchStart);
       App.runtime.pointers.delete(e.pointerId);
-      if (App.runtime.pointers.size < 2) App.runtime.pinchStart = null;
+      if (App.runtime.pointers.size < 2) {
+        if (wasPinching) {
+          pinch2DCooldownUntil = performance.now() + 240;
+          App.runtime.isPanning = false;
+          App.runtime.draggingNodes = null;
+          App.dom.svgEl.classList.remove('grabbing');
+        }
+        App.runtime.pinchStart = null;
+      }
 
       if (App.runtime.boxSelectRect) {
         const minX = Math.min(App.runtime.boxSelectRect.x1, App.runtime.boxSelectRect.x2), maxX = Math.max(App.runtime.boxSelectRect.x1, App.runtime.boxSelectRect.x2);

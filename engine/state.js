@@ -5,7 +5,7 @@
   'use strict';
 
   const App = (global.CircuitApp = {
-    version: '4.7.3',
+    version: '4.7.4',
     data: {},
     engine: {},
     render: {},
