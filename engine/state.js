@@ -5,7 +5,7 @@
   'use strict';
 
   const App = (global.CircuitApp = {
-    version: '4.7.1',
+    version: '4.7.3',
     data: {},
     engine: {},
     render: {},
@@ -93,11 +93,7 @@ const layerLocate = document.getElementById('layer-locate');
   state.simTimeRate = 0; // 0=靜止, 10=10分/秒, 60=60分/秒
 
   // V4.7.0 系統配置檔 (Profiles)、功能開關 (Feature Flags)、可動式範本與學生純淨版組態
-  const BUILD_CFG = global.__CIRCUIT_BUILD_CONFIG__ || null;
-  App.buildConfig = BUILD_CFG;
-  App.isStudentEdition = function () {
-    return Boolean(App.buildConfig && App.buildConfig.isStudentEdition);
-  };
+  App.isStudentEdition = function () { return false; };
   state.profile = 'elementary'; // 'elementary' | 'middle' | 'advanced'
   state.flags = {
     show3D: true,

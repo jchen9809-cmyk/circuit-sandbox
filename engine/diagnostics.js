@@ -76,7 +76,7 @@ function runElementaryDiagnostics() {
   const hiddenFaultNodes = state.nodes.filter(n => !state.detachedNodeIds.has(n.id) && Boolean(n.fault));
   const hiddenFaultEdges = state.edges.filter(e => !state.detachedEdgeIds.has(e.id) && e.fault === 'broken');
   const totalHiddenFaults = hiddenFaultNodes.length + hiddenFaultEdges.length;
-  if (!state.isSimulating && totalHiddenFaults > 0 && state.flags.showFaultEditor && !(App.isStudentEdition && App.isStudentEdition())) {
+  if (!state.isSimulating && totalHiddenFaults > 0 && state.flags.showFaultEditor) {
     items.push({
       severity: 'info',
       title: `🕵️ 老師備課模式：已設定 ${totalHiddenFaults} 個隱藏故障`,
@@ -124,6 +124,43 @@ function runElementaryDiagnostics() {
     }
   });
 
+  // 檢查電池反接互相抵銷 / 新舊電池並聯壓差倒灌
+  if (sim.opposingBatteries && shortEdges.size === 0) {
+    items.push({
+      severity: 'warning',
+      title: '⚖️ 電池正負極反接互相抵銷了！',
+      desc: '兩顆電池正對正或負對負接在一起，推動力大小相等、方向相反，互相抵銷讓電流變成 0A！把其中一顆轉向（正接負）就能串聯通電囉！',
+      nodeId: batts[0] ? batts[0].id : undefined
+    });
+  }
+  if (sim.reverseChargingBatts && sim.reverseChargingBatts.length > 0 && shortEdges.size === 0) {
+    const rb = sim.reverseChargingBatts[0];
+    items.push({
+      severity: 'warning',
+      title: '⚠️ 新舊電池並聯產生「壓差倒灌電流」',
+      desc: '高電量電池正在往低電量電池內部倒灌電流（約 ' + Math.round(Math.abs(rb.current) * 1000) + ' mA）。現實中把新舊乾電池混裝並聯，會讓舊電池發熱、漏液甚至損壞！',
+      nodeId: rb.node.id
+    });
+  }
+
+  // 科學模型邊界說明：國小單顆 1.5V 電池點亮 LED 的簡化設定
+  const litLeds = state.nodes.filter(n =>
+    (n.type === 'led_elem' || n.type === 'led') &&
+    !state.detachedNodeIds.has(n.id) &&
+    sim.activeLoads.get(n.id)?.lit
+  );
+  if (litLeds.length > 0) {
+    const lowVoltLed = litLeds.find(l => (sim.activeLoads.get(l.id)?.voltage || 0) < 1.8);
+    if (lowVoltLed) {
+      items.push({
+        severity: 'info',
+        title: '🔬 科學模型邊界：單顆 1.5V 電池點亮 LED 屬於教學簡化',
+        desc: '為了讓國小實驗方便用 1 顆電池觀察 LED 單向導電特性，本教具調低了啟動門檻；但這其實不符合真實物理狀況——現實中的紅光 LED 需要約 1.8V～2.0V（藍／白光約 3V）的順向導通壓降，通常得串聯 2 顆 1.5V 電池才會亮喔！',
+        nodeId: lowVoltLed.id
+      });
+    }
+  }
+
   // 檢查開關打開 / 不良導體 / LED 反接 / 通電沒電 / 偵探題線索
   if (batts.length > 0 && shortEdges.size === 0 && !sim.anyActiveLoad) {
     const openSw = state.nodes.find(n => (n.type === 'switch_knife' || n.type === 'switch') && !state.detachedNodeIds.has(n.id) && !state.simStates[n.id]?.closed);
@@ -163,12 +200,21 @@ function runElementaryDiagnostics() {
       });
       if (lowBatt) {
         const inf = sim.activeLoads.get(lowBatt.id);
-        items.push({
-          severity: 'info',
-          title: `🪫 電池電壓下降到 ${inf.emf.toFixed(2)}V（並非完全 0V！）`,
-          desc: '長時間通電讓電池內部化學物質消耗、內阻變大，雖然還測得到殘餘電壓，但已不足以點亮小燈泡囉！點「🔋 換新電池」試試看。',
-          nodeId: lowBatt.id
-        });
+        if (inf.emf < 0.03) {
+          items.push({
+            severity: 'info',
+            title: '🪫 電池已完全耗盡 (0.00V)',
+            desc: '長時間通電把電池內的化學能完全消耗完畢，現在電壓與電流都已經歸零！點「🔋 換新電池」就能恢復亮光。',
+            nodeId: lowBatt.id
+          });
+        } else {
+          items.push({
+            severity: 'info',
+            title: `🪫 電池電壓下降到 ${inf.emf.toFixed(2)}V（尚有殘壓，還沒完全 0V！）`,
+            desc: '電池內部化學物質快用完、內阻變大，雖然還測得到殘餘電壓與微弱電流，但已推不動小燈泡；繼續快轉最終會徹底降到 0.00V。',
+            nodeId: lowBatt.id
+          });
+        }
       }
     } else if (state.isSimulating && totalHiddenFaults > 0) {
       items.push({

@@ -1,5 +1,5 @@
 /* ============================================================
-   ui/settings_drawer.js — V4.7.1 側邊 4 分頁設定抽屜、可動式範本庫與學生純淨版匯出器
+   ui/settings_drawer.js — V4.7.2 側邊 3 分頁設定抽屜與可動式範本庫
    ============================================================ */
 (function (App) {
   'use strict';
@@ -202,8 +202,6 @@
   };
 
   function renderFileMenuTemplates() {
-    const cfg = App.buildConfig;
-    const isStu = App.isStudentEdition && App.isStudentEdition();
     const prof = (state.profile in PROFILE_UI_META) ? state.profile : 'elementary';
     const meta = PROFILE_UI_META[prof];
 
@@ -224,25 +222,17 @@
     if (!menuEl) return;
 
     const allCustom = state.customTemplates || [];
-    const customList = isStu
-      ? allCustom
-      : allCustom.filter(t => (t.category || 'elementary') === prof);
+    const customList = allCustom.filter(t => (t.category || 'elementary') === prof);
 
     const allBuiltins = App.data.TEMPLATES || [];
-    let builtinList = [];
-    if (isStu && cfg && Array.isArray(cfg.embeddedBuiltins)) {
-      const allowed = new Set(cfg.embeddedBuiltins);
-      builtinList = allBuiltins.filter(t => allowed.has(t.id));
-    } else if (prof === 'advanced') {
-      builtinList = allBuiltins.filter(t => t.grade === 'advanced');
-    } else {
-      builtinList = allBuiltins.filter(t => t.grade === 'elementary');
-    }
+    const builtinList = (prof === 'advanced')
+      ? allBuiltins.filter(t => t.grade === 'advanced')
+      : allBuiltins.filter(t => t.grade === 'elementary');
 
     let html = '';
 
     if (customList.length > 0) {
-      const customHeader = isStu ? '⭐ 老師精選題庫' : ('⭐ 我的' + meta.label + '自訂範本');
+      const customHeader = '⭐ 我的' + meta.label + '自訂範本';
       html += `<div class="menu-label">${customHeader}</div>`;
       html += customList.map(t => `
         <button class="menu-item tpl-custom" data-custom-tpl-id="${escapeHtml(t.id)}" title="${escapeHtml(t.note || t.label)}">
@@ -267,7 +257,7 @@
       html += '<div class="tpl-menu-empty">此學段目前沒有可用範本</div>';
     }
 
-    if (!isStu) {
+    {
       html += `
         <div class="menu-sep"></div>
         <button id="btn-tpl-menu-manage" class="tpl-footer-btn">
@@ -482,122 +472,6 @@
     img.src = url;
   }
 
-  function exportCleanStudentHTML() {
-    const hasExternalAssets = Boolean(
-      document.querySelector('script[src], link[rel="stylesheet"][href]')
-    );
-    if (hasExternalAssets) {
-      App.engine.showToast('ℹ️ 請開啟 dist/circuit_v4_portable.html（單檔母版），即可於瀏覽器直接離線匯出學生純淨版 HTML！', true);
-      return;
-    }
-
-    const tierEl = document.getElementById('exp-student-tier');
-    const titleEl = document.getElementById('exp-student-title');
-    const tier = (tierEl && tierEl.value) || 'elementary';
-    const preset = PROFILE_PRESETS[tier] || PROFILE_PRESETS.elementary;
-    const editionTitle = (titleEl && titleEl.value.trim()) || `互動電路實驗室（${preset.name.replace(/^[^\s]+\s/, '')}學生版）`;
-
-    const checkedBuiltins = [];
-    const checkedCustomIds = new Set();
-    document.querySelectorAll('#export-tpl-checklist input[type="checkbox"]:checked').forEach(cb => {
-      if (cb.dataset.expKind === 'builtin') checkedBuiltins.push(cb.value);
-      else if (cb.dataset.expKind === 'custom') checkedCustomIds.add(cb.value);
-    });
-
-    const embeddedCustomTemplates = (state.customTemplates || [])
-      .filter(t => checkedCustomIds.has(t.id))
-      .map(t => JSON.parse(JSON.stringify(t)));
-
-    const studentFlags = Object.assign({}, state.flags, { showFaultEditor: false });
-    const buildConfig = {
-      isStudentEdition: true,
-      editionTitle,
-      profile: tier,
-      defaultGradeMode: preset.gradeMode,
-      defaultVisualStyle: preset.visualStyle,
-      defaultLineMode: preset.lineMode,
-      allowBlankCanvas: true,
-      allowTemplates: true,
-      hideFaultEditor: true,
-      hideSettingsDrawer: true,
-      hideGradeSwitch: tier === 'elementary',
-      flags: studentFlags,
-      embeddedBuiltins: checkedBuiltins,
-      embeddedCustomTemplates
-    };
-
-    const clone = document.documentElement.cloneNode(true);
-    const body = clone.querySelector('body');
-    if (body) body.classList.remove('mode-3d', 'mode-25d');
-
-    const titleTag = clone.querySelector('title');
-    if (titleTag) titleTag.textContent = editionTitle;
-
-    const clearIds = [
-      'layer-wire-shadows', 'layer-edges', 'layer-balls', 'layer-preview',
-      'layer-selection', 'layer-nodes', 'layer-locate', 'menu-comp',
-      'menu-templates', 'diag-list', 'xray-node-tabs',
-      'custom-tpl-list', 'export-tpl-checklist', 'toast'
-    ];
-    clearIds.forEach(id => {
-      const el = clone.querySelector(`#${id}`);
-      if (el) el.innerHTML = '';
-    });
-
-    const hideIds = [
-      'desk-badge', 'wire-meter-card', 'xray-modal', 'predict-banner',
-      'confirm-modal', 'menu-file', 'menu-comp', 'menu-templates', 'connecting-badge',
-      'selection-bar', 'sim-control-bar', 'canvas-3d', 'sim-banner-inline',
-      'sel-material-picker', 'btn-toggle-fault', 'btn-toggle-settings',
-      'settings-drawer'
-    ];
-    hideIds.forEach(id => {
-      const el = clone.querySelector(`#${id}`);
-      if (el) { el.classList.add('hidden'); el.classList.remove('open'); }
-    });
-
-    const showIds = ['canvas-svg', 'edit-tools-group'];
-    showIds.forEach(id => {
-      const el = clone.querySelector(`#${id}`);
-      if (el) el.classList.remove('hidden');
-    });
-
-    const diagD = clone.querySelector('#diag-drawer');
-    if (diagD) diagD.classList.remove('open');
-    ['btn-toggle-diag', 'btn-toggle-settings'].forEach(id => {
-      const b = clone.querySelector(`#${id}`);
-      if (b) b.classList.remove('active');
-    });
-    ['diag-cnt-err', 'diag-cnt-warn', 'diag-cnt-info'].forEach(id => {
-      const n = clone.querySelector(`#${id}`);
-      if (n) n.textContent = '0';
-    });
-    const simBtn = clone.querySelector('#btn-toggle-sim');
-    if (simBtn) simBtn.className = 'btn btn-amber';
-    const simLbl = clone.querySelector('#btn-sim-label');
-    if (simLbl) simLbl.textContent = '⚡ 啟動模擬';
-    const toastEl = clone.querySelector('#toast');
-    if (toastEl) toastEl.className = '';
-
-    const cfgScript = clone.querySelector('#circuit-build-config');
-    const safeJson = JSON.stringify(buildConfig).replace(/<\//g, '<\\/');
-    if (cfgScript) {
-      cfgScript.textContent = `\n  window.__CIRCUIT_BUILD_CONFIG__ = ${safeJson};\n  `;
-    }
-
-    const htmlOut = '<!DOCTYPE html>\n' + clone.outerHTML;
-    const blob = new Blob([htmlOut], { type: 'text/html;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    const ds = new Date().toISOString().slice(0, 10).replace(/-/g, '');
-    const tierSlug = tier === 'elementary' ? '國小學生版' : tier === 'middle' ? '國高中學生版' : '大學繪圖版';
-    a.href = url;
-    a.download = `互動電路_${tierSlug}_${ds}.html`;
-    a.click();
-    URL.revokeObjectURL(url);
-    App.engine.showToast(`🚀 已匯出「${editionTitle}」（內含 ${checkedBuiltins.length + embeddedCustomTemplates.length} 個範本）！`);
-  }
-
   function renderSettingsDrawer() {
     if (!state.settingsOpen) return;
 
@@ -712,31 +586,6 @@
       }
     }
 
-    const expList = document.getElementById('export-tpl-checklist');
-    if (expList) {
-      const tierEl = document.getElementById('exp-student-tier');
-      const tier = (tierEl && tierEl.value) || 'elementary';
-      const builtins = (App.data.TEMPLATES || []).filter(t => {
-        if (tier === 'elementary') return t.grade === 'elementary';
-        if (tier === 'advanced') return t.grade === 'advanced';
-        return true;
-      });
-      const customs = state.customTemplates || [];
-
-      expList.innerHTML = [
-        ...customs.map(t => `
-          <label class="exp-check-row custom">
-            <input type="checkbox" data-exp-kind="custom" value="${escapeHtml(t.id)}" checked />
-            <span>📌 ${escapeHtml(t.label)}${t.faultCount ? `（含 ${t.faultCount} 隱藏故障）` : ''}</span>
-          </label>`),
-        ...builtins.map(t => `
-          <label class="exp-check-row">
-            <input type="checkbox" data-exp-kind="builtin" value="${escapeHtml(t.id)}" checked />
-            <span>${t.grade === 'elementary' ? '🌱' : '🔧'} ${escapeHtml(t.label)}</span>
-          </label>`)
-      ].join('');
-    }
-
     const statEl = document.getElementById('settings-storage-stat');
     if (statEl) {
       statEl.textContent = `本機自訂範本：${state.customTemplates.length} 個 ｜ 佔用空間：約 ${getStorageUsageKB()} KB`;
@@ -780,27 +629,6 @@
     bind('btn-export-svg', exportCanvasSVG);
     bind('btn-export-png', exportCanvasPNG);
 
-    const tierEl = document.getElementById('exp-student-tier');
-    if (tierEl) {
-      tierEl.addEventListener('change', () => {
-        const titleEl = document.getElementById('exp-student-title');
-        const map = {
-          elementary: '互動電路實驗室（國小探索學生版）',
-          middle: '互動電路實驗室（國高中理化學生版）',
-          advanced: '互動電路實驗室（大學電路繪圖版）'
-        };
-        if (titleEl) titleEl.value = map[tierEl.value] || map.elementary;
-        renderSettingsDrawer();
-      });
-    }
-    bind('btn-exp-select-all', () => {
-      document.querySelectorAll('#export-tpl-checklist input[type="checkbox"]').forEach(cb => { cb.checked = true; });
-    });
-    bind('btn-exp-select-none', () => {
-      document.querySelectorAll('#export-tpl-checklist input[type="checkbox"]').forEach(cb => { cb.checked = false; });
-    });
-    bind('btn-export-student-html', exportCleanStudentHTML);
-
     bind('btn-reset-settings', () => {
       applyProfile('elementary', true);
       App.engine.showToast('🔄 已重設介面設定（保留自訂範本）');
@@ -809,35 +637,6 @@
 
   function initSettingsAndStorage() {
     bindSettingsEvents();
-    const cfg = App.buildConfig;
-    if (cfg && cfg.isStudentEdition) {
-      state.profile = cfg.profile || 'elementary';
-      state.flags = Object.assign({}, state.flags, cfg.flags || {}, { showFaultEditor: false });
-      state.customTemplates = Array.isArray(cfg.embeddedCustomTemplates) ? cfg.embeddedCustomTemplates : [];
-      state.visualStyle = cfg.defaultVisualStyle || 'realistic';
-      state.lineMode = cfg.defaultLineMode || 'curve';
-
-      const setBtn = document.getElementById('btn-toggle-settings');
-      if (setBtn) setBtn.classList.add('hidden');
-      const stuBadge = document.getElementById('student-edition-badge');
-      if (stuBadge) {
-        stuBadge.textContent = cfg.profile === 'elementary' ? '🌱 學生探索版' : (cfg.profile === 'middle' ? '🧪 理化探索版' : '📐 繪圖版');
-        stuBadge.classList.remove('hidden');
-      }
-      if (cfg.hideGradeSwitch) {
-        const gradePill = document.getElementById('grade-mode-pill');
-        if (gradePill) gradePill.classList.add('hidden');
-      }
-
-      if (App.ui.setGradeMode) App.ui.setGradeMode(cfg.defaultGradeMode || 'elementary', true);
-      if (state.profile === 'middle' && App.data.CATEGORIES_MID) {
-        App.data.CATEGORIES = App.data.CATEGORIES_MID;
-        state.openCategory = App.data.CATEGORIES[0] ? App.data.CATEGORIES[0].id : null;
-        if (App.ui.renderCompMenu) App.ui.renderCompMenu();
-      }
-      renderFileMenuTemplates();
-      return;
-    }
 
     const saved = loadWorkspaceFromStorage();
     if (saved) {
@@ -872,7 +671,6 @@
     renderFileMenuTemplates,
     renderTemplateMenu: renderFileMenuTemplates,
     saveCurrentCanvasAsTemplate,
-    exportCleanStudentHTML,
     initSettingsAndStorage
   });
 })(window.CircuitApp);

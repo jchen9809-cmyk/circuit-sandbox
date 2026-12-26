@@ -48,7 +48,8 @@
 
   function centerCameraOnCircuit() {
     if (!state.nodes.length) {
-      cam.cx = 380; cam.cy = 340; cam.dist = 620;
+      cam.cx = 380; cam.cy = 340; cam.dist = 620; cam.baseDist = 620;
+      syncZoomBadge3D();
       return;
     }
     let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
@@ -60,6 +61,31 @@
     cam.cy = (minY + maxY) / 2;
     const span = Math.max(maxX - minX + 200, maxY - minY + 200, 320);
     cam.dist = Math.max(460, Math.min(1150, span * 1.42));
+    cam.baseDist = cam.dist;
+    syncZoomBadge3D();
+  }
+
+  function syncZoomBadge3D() {
+    if (!state.view3d) return;
+    const btn = document.getElementById('btn-zoom-reset');
+    if (!btn) return;
+    const baseD = cam.baseDist || 620;
+    const pct = Math.round((baseD / Math.max(120, cam.dist)) * 100);
+    btn.textContent = `${pct}%`;
+  }
+
+  function zoom3D(factor) {
+    if (!state.view3d) return;
+    // factor > 1 代表放大（拉近相機，cam.dist 變小）
+    cam.dist = Math.max(220, Math.min(1600, cam.dist / factor));
+    syncZoomBadge3D();
+    render3DFrame();
+  }
+
+  function reset3DZoom() {
+    if (!state.view3d) return;
+    centerCameraOnCircuit();
+    render3DFrame();
   }
 
   function setCameraPreset(preset) {
@@ -288,13 +314,29 @@
   }
 
   function getAnchorZ(node, anchorIdx) {
-    if (node.type === 'battery_aa') return 18;
-    if (node.type === 'bulb_tungsten') return anchorIdx === 0 ? 18 : 6;
-    if (node.type === 'motor_fan') return 14;
-    if (node.type === 'led_elem') return 10;
-    if (node.type === 'switch_knife') return 12;
-    if (node.type === 'material_probe') return 14;
-    return 10;
+    switch (node.type) {
+      case 'battery_aa': return 18;
+      case 'dc': return 16;
+      case 'ac': return 14;
+      case 'material_probe': return 14;
+      case 'xc_2310': return 22;
+      case 'bulb_tungsten':
+      case 'motor_fan':
+      case 'switch_knife':
+      case 'switch':
+      case 'multi_switch':
+      case 'switch_3way':
+      case 'slide_switch':
+      case 'heater':
+      case 'diode':
+      case 'resistor':
+      case 'transformer':
+      case 'alligator_red':
+      case 'alligator_black':
+        return 12;
+      default:
+        return 10;
+    }
   }
 
   function drawComponent3D(node, simState, isDetached, maskActive) {
@@ -400,22 +442,60 @@
         ctx.restore();
       }
 
+      // 判斷是否為「🌈 通路透視」下的多迴圈共用幹線（雙色／多色並肩共軌呈現）
+      const streamCols = (!isShort && !isDetached && activeInfo && state.rainbowPaths
+        && Array.isArray(activeInfo.branchColors) && activeInfo.branchColors.length >= 2)
+        ? activeInfo.branchColors
+        : null;
+
       ctx.save();
       if (isDetached) { ctx.globalAlpha = 0.28; ctx.setLineDash([6, 6]); }
-      ctx.strokeStyle = col;
-      ctx.lineWidth = lw;
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
-      ctx.beginPath();
-      pts2d.forEach((p, i) => (i === 0 ? ctx.moveTo(p.sx, p.sy) : ctx.lineTo(p.sx, p.sy)));
-      ctx.stroke();
+      if (streamCols) {
+        const k = streamCols.length;
+        const strandW = k === 2 ? 3.6 : 2.9;
+        const spread = k === 2 ? 2.2 : 2.0;
+        for (let s = 0; s < k; s++) {
+          const off = (s - (k - 1) / 2) * spread * 2;
+          ctx.strokeStyle = streamCols[s];
+          ctx.lineWidth = strandW;
+          ctx.beginPath();
+          for (let i = 0; i < pts2d.length; i++) {
+            const prev = pts2d[Math.max(0, i - 1)];
+            const next = pts2d[Math.min(pts2d.length - 1, i + 1)];
+            const dx = next.sx - prev.sx;
+            const dy = next.sy - prev.sy;
+            const len = Math.hypot(dx, dy) || 1;
+            const nx = -dy / len;
+            const ny = dx / len;
+            const px = pts2d[i].sx + nx * off;
+            const py = pts2d[i].sy + ny * off;
+            if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+          }
+          ctx.stroke();
+        }
+      } else {
+        ctx.strokeStyle = col;
+        ctx.lineWidth = lw;
+        ctx.beginPath();
+        pts2d.forEach((p, i) => (i === 0 ? ctx.moveTo(p.sx, p.sy) : ctx.lineTo(p.sx, p.sy)));
+        ctx.stroke();
+      }
       ctx.restore();
 
+      // 兩端金屬壓接端子套環（讓導線 100% 實體咬合在鎖線柱上，零懸空感）
+      if (!isDetached) {
+        drawSphere3D(res.p1.x, res.p1.y, z1, 3.3, '#fef3c7', '#b45309', 0.95);
+        drawSphere3D(res.p2.x, res.p2.y, z2, 3.3, '#fef3c7', '#b45309', 0.95);
+      }
+
       if (activeInfo && !maskActive && !isDetached) {
-        const ballCount = Math.max(2, Math.floor(dist2d / 52));
+        const baseCount = Math.max(2, Math.floor(dist2d / 52));
+        const ballCount = streamCols ? Math.max(4, baseCount * 2) : baseCount;
         const rawPhase = (App.runtime.edgePhases && App.runtime.edgePhases.get(edge.id)) || 0;
         const phase = (((rawPhase / Math.max(60, dist2d)) % 1) + 1) % 1;
-        const ballCol = isShort ? '#dc2626' : (activeInfo.capFlow === 'charging' ? '#0ea5e9' : col);
+        const defaultBallCol = isShort ? '#dc2626' : (activeInfo.capFlow === 'charging' ? '#0ea5e9' : col);
         for (let b = 0; b < ballCount; b++) {
           const t = (b / ballCount + phase) % 1;
           const idxF = t * steps;
@@ -425,9 +505,10 @@
           const bx = a.x + (c.x - a.x) * frac;
           const by = a.y + (c.y - a.y) * frac;
           const bz = a.z + (c.z - a.z) * frac;
+          const bCol = streamCols ? streamCols[b % streamCols.length] : defaultBallCol;
           const rBall = isShort ? 7.2 : (activeInfo.weakTrickle ? 3.8 : 5.5);
           const aBall = activeInfo.weakTrickle ? 0.65 : 0.95;
-          drawSphere3D(bx, by, bz, rBall, '#ffffff', ballCol, aBall);
+          drawSphere3D(bx, by, bz, rBall, '#ffffff', bCol, aBall);
         }
       }
     });
@@ -500,7 +581,8 @@
       if (touchPts.size === 2 && pinchDist0) {
         const [p1, p2] = [...touchPts.values()];
         const d = Math.hypot(p2.x - p1.x, p2.y - p1.y) || 1;
-        cam.dist = Math.max(280, Math.min(1400, pinchCamDist0 * (pinchDist0 / d)));
+        cam.dist = Math.max(220, Math.min(1600, pinchCamDist0 * (pinchDist0 / d)));
+        syncZoomBadge3D();
         render3DFrame();
         return;
       }
@@ -537,7 +619,8 @@
 
     canvas.addEventListener('wheel', (e) => {
       e.preventDefault();
-      cam.dist = Math.max(280, Math.min(1400, cam.dist * (e.deltaY > 0 ? 1.09 : 0.91)));
+      cam.dist = Math.max(220, Math.min(1600, cam.dist * (e.deltaY > 0 ? 1.09 : 0.91)));
+      syncZoomBadge3D();
       render3DFrame();
     }, { passive: false });
   }
@@ -599,6 +682,9 @@
     setCameraPreset,
     toggleAutoSpin,
     render3DFrame,
+    zoom3D,
+    reset3DZoom,
+    syncZoomBadge3D,
     _cam3d: cam,
     _project3d: project
   });

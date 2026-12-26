@@ -343,7 +343,7 @@ function fitView() {
   function loadCustomTemplate(tpl) {
     if (!tpl || !Array.isArray(tpl.nodes) || !Array.isArray(tpl.edges)) return;
     if (state.isSimulating) App.render.toggleSimulation();
-    if (tpl.gradeMode && !(App.buildConfig && App.buildConfig.hideGradeSwitch)) {
+    if (tpl.gradeMode) {
       App.ui.setGradeMode(tpl.gradeMode === 'advanced' ? 'advanced' : 'elementary', true);
     }
     if (tpl.visualStyle) {

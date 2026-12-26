@@ -80,7 +80,7 @@ function updateToolbarUI() {
         document.getElementById('selection-count').textContent = '已選取 1 條電線';
         if (matPicker) matPicker.classList.add('hidden');
         if (rotBtn) rotBtn.classList.add('hidden');
-        const allowFault = (!state.flags || state.flags.showFaultEditor !== false) && !(App.isStudentEdition && App.isStudentEdition());
+        const allowFault = (!state.flags || state.flags.showFaultEditor !== false);
         if (faultBtn) {
           if (!allowFault) {
             faultBtn.classList.add('hidden');
@@ -105,7 +105,7 @@ function updateToolbarUI() {
           matPicker.classList.add('hidden');
         }
       }
-      const allowFaultN = (!state.flags || state.flags.showFaultEditor !== false) && !(App.isStudentEdition && App.isStudentEdition());
+      const allowFaultN = (!state.flags || state.flags.showFaultEditor !== false);
       if (faultBtn) {
         if (!allowFaultN) {
           faultBtn.classList.add('hidden');
@@ -320,7 +320,7 @@ function deleteSelected() {
 
 function toggleSelectedFault() {
   if (state.isSimulating) return;
-  if ((state.flags && state.flags.showFaultEditor === false) || (App.isStudentEdition && App.isStudentEdition())) return;
+  if ((state.flags && state.flags.showFaultEditor === false)) return;
   if (state.selectedEdgeId) {
     const edge = state.edges.find(e => e.id === state.selectedEdgeId);
     if (!edge) return;
@@ -489,9 +489,18 @@ function toggleSelectedFault() {
     document.getElementById('btn-delete-sel').addEventListener('click', deleteSelected);
     document.getElementById('btn-clear-sel').addEventListener('click', () => { state.selectedIds.clear(); state.selectedEdgeId = null; App.render.renderAll(); });
 
-    document.getElementById('btn-zoom-in').addEventListener('click', () => { state.zoom = Math.min(4, state.zoom * 1.2); App.render.updateViewportTransform(); });
-    document.getElementById('btn-zoom-out').addEventListener('click', () => { state.zoom = Math.max(0.25, state.zoom * 0.8); App.render.updateViewportTransform(); });
-    document.getElementById('btn-zoom-reset').addEventListener('click', () => { App.data.fitView(); App.render.updateViewportTransform(); });
+    document.getElementById('btn-zoom-in').addEventListener('click', () => {
+      if (state.view3d && App.render.zoom3D) App.render.zoom3D(1.2);
+      else { state.zoom = Math.min(4, state.zoom * 1.2); App.render.updateViewportTransform(); }
+    });
+    document.getElementById('btn-zoom-out').addEventListener('click', () => {
+      if (state.view3d && App.render.zoom3D) App.render.zoom3D(1 / 1.2);
+      else { state.zoom = Math.max(0.25, state.zoom * 0.8); App.render.updateViewportTransform(); }
+    });
+    document.getElementById('btn-zoom-reset').addEventListener('click', () => {
+      if (state.view3d && App.render.reset3DZoom) App.render.reset3DZoom();
+      else { App.data.fitView(); App.render.updateViewportTransform(); }
+    });
 
     // 離線診斷抽屜開關
     document.getElementById('btn-toggle-diag').addEventListener('click', () => { closeAllMenus(); App.ui.toggleDiagDrawer(); });
@@ -745,6 +754,7 @@ function toggleSelectedFault() {
     }
 
     card.classList.remove('hidden');
+    applyWireMeterTransform();
     const badge = document.getElementById('desk-badge');
     if (badge) badge.classList.add('hidden');
 
@@ -778,16 +788,17 @@ function toggleSelectedFault() {
     const isShort = metrics ? metrics.isShort : false;
     const dir = metrics ? metrics.dir : 'forward';
 
-    curEl.textContent = `${current.toFixed(2)} A`;
-    curEl.style.color = isShort ? '#f87171' : (current > 0 ? '#fef08a' : '#94a3b8');
-    maEl.textContent = `${Math.round(current * 1000)} mA`;
-    barEl.style.width = `${Math.min(100, Math.round((current / 0.35) * 100))}%`;
+    curEl.textContent = (current > 0 && current < 0.01) ? `${current.toFixed(3)} A` : `${current.toFixed(2)} A`;
+    curEl.style.color = isShort ? '#f87171' : (current >= 0.001 ? '#fef08a' : '#94a3b8');
+    const maVal = current * 1000;
+    maEl.textContent = (maVal > 0 && maVal < 10) ? `${maVal.toFixed(1)} mA` : `${Math.round(maVal)} mA`;
+    barEl.style.width = current >= 0.001 ? `${Math.max(4, Math.min(100, Math.round((current / 0.35) * 100)))}%` : '0%';
     barEl.style.background = isShort ? '#ef4444' : 'linear-gradient(90deg, #38bdf8, #f59e0b)';
     voltEl.textContent = `${voltage.toFixed(2)} V`;
 
     if (isShort) {
       flowEl.textContent = '🚨 危險大電流！這條電線發生短路，電量直接抄捷徑衝過去，會讓電池發燙！';
-    } else if (current <= 0.005) {
+    } else if (current < 0.001) {
       flowEl.textContent = `⏸️ 沒有電流通過（斷路）。連接：${lFrom} ── ${lTo}（可點下方用 X 光檢查裡面銅線！）`;
     } else {
       const arrow = dir === 'forward' ? `${lFrom} ➔ ${lTo}` : `${lTo} ➔ ${lFrom}`;
@@ -797,8 +808,168 @@ function toggleSelectedFault() {
     }
   }
 
+
+  // V4.7.2 電線量測卡：可拖曳移動＋右下角等比例縮放（支援滑鼠與 iPad 觸控）
+  const wmUiState = {
+    scale: 1,
+    left: null,
+    top: null
+  };
+
+  function clampWireMeterPosition() {
+    const card = document.getElementById('wire-meter-card');
+    if (!card || card.classList.contains('hidden')) return;
+    const rect = card.getBoundingClientRect();
+    const pad = 8;
+    const curLeft = wmUiState.left !== null ? wmUiState.left : rect.left;
+    const curTop = wmUiState.top !== null ? wmUiState.top : rect.top;
+    const maxL = Math.max(pad, window.innerWidth - rect.width - pad);
+    const maxT = Math.max(60, window.innerHeight - rect.height - pad);
+    const clampedL = Math.max(pad, Math.min(maxL, curLeft));
+    const clampedT = Math.max(60, Math.min(maxT, curTop));
+    if (wmUiState.left !== null || curLeft !== clampedL || curTop !== clampedT) {
+      wmUiState.left = clampedL;
+      wmUiState.top = clampedT;
+      card.style.left = `${clampedL}px`;
+      card.style.top = `${clampedT}px`;
+    }
+  }
+
+  function applyWireMeterTransform() {
+    const card = document.getElementById('wire-meter-card');
+    if (!card) return;
+    card.style.setProperty('--wm-scale', wmUiState.scale.toFixed(3));
+    if (wmUiState.left !== null) card.style.left = `${wmUiState.left}px`;
+    if (wmUiState.top !== null) card.style.top = `${wmUiState.top}px`;
+    clampWireMeterPosition();
+  }
+
+  function resetWireMeterLayout() {
+    const card = document.getElementById('wire-meter-card');
+    wmUiState.scale = 1;
+    wmUiState.left = 16;
+    wmUiState.top = 72;
+    if (card) {
+      card.style.setProperty('--wm-scale', '1');
+      card.style.left = '16px';
+      card.style.top = '72px';
+    }
+    App.engine.showToast('↺ 已還原量測卡預設大小與位置');
+  }
+
+  function initWireMeterInteractive() {
+    const card = document.getElementById('wire-meter-card');
+    const dragHandle = document.getElementById('wm-drag-handle');
+    const resizeHandle = document.getElementById('wm-resize-handle');
+    const resetBtn = document.getElementById('btn-reset-wm');
+    if (!card || !dragHandle || !resizeHandle) return;
+
+    // 阻斷事件穿透到背後的 2D/3D 畫布
+    ['pointerdown', 'mousedown', 'touchstart', 'wheel', 'click'].forEach(evt => {
+      card.addEventListener(evt, (e) => e.stopPropagation(), { passive: evt === 'touchstart' || evt === 'wheel' });
+    });
+
+    if (resetBtn) {
+      resetBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        resetWireMeterLayout();
+      });
+    }
+
+    // 1. 標題列拖曳移動
+    let dragCtx = null;
+    dragHandle.addEventListener('pointerdown', (e) => {
+      if (e.target.closest('button')) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const rect = card.getBoundingClientRect();
+      dragCtx = {
+        pid: e.pointerId,
+        startX: e.clientX,
+        startY: e.clientY,
+        origL: rect.left,
+        origT: rect.top
+      };
+      card.classList.add('wm-dragging');
+      if (dragHandle.setPointerCapture) dragHandle.setPointerCapture(e.pointerId);
+    });
+
+    dragHandle.addEventListener('pointermove', (e) => {
+      if (!dragCtx || e.pointerId !== dragCtx.pid) return;
+      e.preventDefault();
+      const dx = e.clientX - dragCtx.startX;
+      const dy = e.clientY - dragCtx.startY;
+      wmUiState.left = dragCtx.origL + dx;
+      wmUiState.top = dragCtx.origT + dy;
+      card.style.left = `${wmUiState.left}px`;
+      card.style.top = `${wmUiState.top}px`;
+      clampWireMeterPosition();
+    });
+
+    const endDrag = (e) => {
+      if (!dragCtx || e.pointerId !== dragCtx.pid) return;
+      card.classList.remove('wm-dragging');
+      if (dragHandle.releasePointerCapture) {
+        try { dragHandle.releasePointerCapture(e.pointerId); } catch (_) {}
+      }
+      dragCtx = null;
+    };
+    dragHandle.addEventListener('pointerup', endDrag);
+    dragHandle.addEventListener('pointercancel', endDrag);
+
+    // 2. 右下角 L 形角標等比例縮放（0.85x ~ 2.2x，字體與按鈕同步銳利放大）
+    let resizeCtx = null;
+    resizeHandle.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const rect = card.getBoundingClientRect();
+      wmUiState.left = rect.left;
+      wmUiState.top = rect.top;
+      card.style.left = `${rect.left}px`;
+      card.style.top = `${rect.top}px`;
+      resizeCtx = {
+        pid: e.pointerId,
+        startX: e.clientX,
+        startY: e.clientY,
+        startWidth: rect.width,
+        startHeight: rect.height,
+        startScale: wmUiState.scale
+      };
+      card.classList.add('wm-resizing');
+      if (resizeHandle.setPointerCapture) resizeHandle.setPointerCapture(e.pointerId);
+    });
+
+    resizeHandle.addEventListener('pointermove', (e) => {
+      if (!resizeCtx || e.pointerId !== resizeCtx.pid) return;
+      e.preventDefault();
+      const dx = e.clientX - resizeCtx.startX;
+      const dy = e.clientY - resizeCtx.startY;
+      // 同時參考水平與垂直拉動量，斜角拉放大縮小最跟手
+      const ratioW = (resizeCtx.startWidth + dx) / Math.max(120, resizeCtx.startWidth);
+      const ratioH = (resizeCtx.startHeight + dy) / Math.max(100, resizeCtx.startHeight);
+      const deltaFactor = (Math.abs(dx) >= Math.abs(dy)) ? ratioW : ratioH;
+      const maxScaleByViewport = Math.min(2.2, (window.innerWidth - 24) / 290);
+      wmUiState.scale = Math.max(0.85, Math.min(maxScaleByViewport, resizeCtx.startScale * deltaFactor));
+      applyWireMeterTransform();
+    });
+
+    const endResize = (e) => {
+      if (!resizeCtx || e.pointerId !== resizeCtx.pid) return;
+      card.classList.remove('wm-resizing');
+      if (resizeHandle.releasePointerCapture) {
+        try { resizeHandle.releasePointerCapture(e.pointerId); } catch (_) {}
+      }
+      resizeCtx = null;
+    };
+    resizeHandle.addEventListener('pointerup', endResize);
+    resizeHandle.addEventListener('pointercancel', endResize);
+
+    window.addEventListener('resize', clampWireMeterPosition);
+  }
+
   function initApp() {
     App.initDom();
+    initWireMeterInteractive();
     if (App.render.init3D) App.render.init3D();
     App.ui.bindCanvasInteractions();
     bindToolbarEvents();

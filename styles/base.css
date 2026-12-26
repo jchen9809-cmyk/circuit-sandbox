@@ -586,7 +586,7 @@ button:disabled { opacity: 0.35; cursor: not-allowed; }
 #settings-drawer.open { transform: translateX(0); }
 .settings-tabs {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(3, 1fr);
   gap: 4px;
   padding: 8px 10px;
   background: #f1f5f9;

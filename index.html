@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>互動電路實驗室 (V4.7.1)</title>
+  <title>互動電路實驗室 (V4.7.3)</title>
 
   <!-- 外觀樣式層 -->
   <link rel="stylesheet" href="styles/base.css" />
@@ -19,11 +19,14 @@
   <!-- 2.5D 實驗桌提示徽章 -->
   <div id="desk-badge" class="hidden">🧊 真 3D 互動實驗桌</div>
 
-  <!-- 電線即時量測卡（點選電線顯示電流與電壓） -->
-  <div id="wire-meter-card" class="hidden">
-    <div class="wm-header">
-      <span>⚡ 電線即時量測</span>
-      <button id="btn-close-wm" class="wm-close" title="關閉量測卡">✖</button>
+    <!-- 電線即時量測卡（支援拖曳移動＋右下角等比例縮放） -->
+  <div id="wire-meter-card" class="hidden" style="--wm-scale: 1;">
+    <div id="wm-drag-handle" class="wm-header" title="按住拖曳移動位置">
+      <span class="wm-title"><span class="wm-grip" aria-hidden="true">✥</span><span>⚡ 電線即時量測</span></span>
+      <div class="wm-head-actions">
+        <button id="btn-reset-wm" class="wm-icon-btn" title="還原預設大小與位置">↺</button>
+        <button id="btn-close-wm" class="wm-close" title="關閉量測卡">✖</button>
+      </div>
     </div>
     <div class="wm-metrics">
       <div class="wm-box">
@@ -40,6 +43,7 @@
     </div>
     <div id="wm-flow" class="wm-flow">點選模擬中的任一條電線，就能看到電的流量與推動力。</div>
     <button id="btn-wm-xray" class="wm-xray-btn">🔬 X 光透視這條電線內部</button>
+    <div id="wm-resize-handle" class="wm-resize-handle" title="按住拖曳放大或縮小量測卡" aria-label="縮放量測卡"></div>
   </div>
 
   <!-- 元件 X 光立體透視視窗 -->
@@ -140,7 +144,6 @@
 
     <!-- 右側：設定抽屜 + 電路小醫生 + 啟動模擬 -->
     <div class="topbar-group">
-      <span id="student-edition-badge" class="student-pill hidden">🌱 學生探索版</span>
       <button id="btn-toggle-settings" class="btn btn-diag" title="設定、可動式範本庫與學生純淨版匯出">
         <span>⚙️</span><span class="hide-sm">設定</span>
       </button>
@@ -233,7 +236,7 @@
     <div id="diag-list" class="diag-list"></div>
   </aside>
 
-  <!-- V4.7.1 右側 4 分頁「⚙️ 設定與教具管理抽屜」 -->
+    <!-- V4.7.2 右側 3 分頁「⚙️ 設定與教具管理抽屜」 -->
   <aside id="settings-drawer">
     <div class="diag-header">
       <h3>⚙️ 設定與教具管理</h3>
@@ -242,8 +245,7 @@
     <div class="settings-tabs">
       <button class="settings-tab-btn active" data-stab="profile">🎛️ 模式</button>
       <button class="settings-tab-btn" data-stab="templates">📚 範本庫</button>
-      <button class="settings-tab-btn" data-stab="canvas">📐 畫布</button>
-      <button class="settings-tab-btn" data-stab="share">🛠️ 分享</button>
+      <button class="settings-tab-btn" data-stab="canvas">📐 畫布與維護</button>
     </div>
     <div class="settings-body">
       <div class="settings-pane" data-spane="profile">
@@ -294,40 +296,14 @@
             <button id="btn-export-png" class="btn btn-emerald" style="min-height:38px;">🖼️ 透明 PNG</button>
           </div>
         </div>
+        <div class="set-card" style="margin-top:12px;">
+          <div class="set-sec-title">🛠️ 本機儲存空間與介面重設</div>
+          <div id="settings-storage-stat" class="set-hint" style="margin-bottom:8px;">檢查中...</div>
+          <button id="btn-reset-settings" class="btn btn-ghost" style="width:100%;min-height:36px;">🔄 重設介面設定（保留自訂範本）</button>
+        </div>
         <div class="set-card" style="margin-top:12px;background:#f8fafc;">
           <div class="set-sec-title">🔬 V5.0 實體洗板工作站預留區</div>
           <p class="set-hint" style="margin:0;">下一階段將在此開放：真實毫米 (mm) 畫布框（50×70mm / A5 / A4）、2.54mm (100 mil) 標準腳距對齊、純黑感光洗板遮罩、水平鏡像與 50.0mm 校正尺。</p>
-        </div>
-      </div>
-
-      <div class="settings-pane hidden" data-spane="share">
-        <div class="set-card" style="border-color:#c7d2fe;background:#eef2ff;">
-          <div class="set-sec-title" style="color:#3730a3;">🚀 一鍵匯出「學生純淨版 HTML」</div>
-          <p class="set-hint" style="color:#4338ca;">專為 Google Classroom 與學校 iPad 設計：產出 100% 離線獨立單檔，保留空白畫布自由組裝與非鎖定範本選單，自動隱藏老師備課與故障設定！</p>
-          <label class="set-mini-lbl">目標學段版本</label>
-          <select id="exp-student-tier" class="set-input">
-            <option value="elementary">🌱 國小探索學生版（隱藏進階元件與設定）</option>
-            <option value="middle">🧪 國高中理化學生版（含電阻／二極體）</option>
-            <option value="advanced">📐 大學電路繪圖版（進階元件全開）</option>
-          </select>
-          <label class="set-mini-lbl">輸出網頁標題</label>
-          <input type="text" id="exp-student-title" class="set-input" value="互動電路實驗室（國小探索學生版）" />
-          <div style="display:flex;align-items:center;justify-content:space-between;margin-top:4px;">
-            <span class="set-mini-lbl" style="margin:0;">勾選要打包進學生版的範本：</span>
-            <div style="display:flex;gap:4px;">
-              <button id="btn-exp-select-all" class="mini-btn" style="padding:3px 7px;font-size:11px;">全選</button>
-              <button id="btn-exp-select-none" class="mini-btn" style="padding:3px 7px;font-size:11px;">全不選</button>
-            </div>
-          </div>
-          <div id="export-tpl-checklist" class="export-checklist"></div>
-          <div class="exp-guarantee">✅ 保留空白畫布自由拖曳 ｜ ✅ 範本可自由點選 ｜ 🔒 隱藏備課與故障開關</div>
-          <button id="btn-export-student-html" class="btn btn-primary" style="width:100%;min-height:40px;margin-top:6px;">🚀 匯出離線學生純淨版 (.html)</button>
-        </div>
-
-        <div class="set-card" style="margin-top:12px;">
-          <div class="set-sec-title">🛠️ 本機儲存空間維護</div>
-          <div id="settings-storage-stat" class="set-hint" style="margin-bottom:8px;">檢查中...</div>
-          <button id="btn-reset-settings" class="btn btn-ghost" style="width:100%;min-height:36px;">🔄 重設介面設定（保留自訂範本）</button>
         </div>
       </div>
     </div>
@@ -375,7 +351,6 @@
   </div>
 
   <!-- 1. 核心狀態層（建立 window.CircuitApp 命名空間） -->
-  <script id="circuit-build-config">window.__CIRCUIT_BUILD_CONFIG__ = null;</script>
   <script src="engine/state.js"></script>
 
   <!-- 2. 資料庫層（元件庫、導電材質、內建教學範本） -->

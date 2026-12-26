@@ -326,75 +326,119 @@ body.mode-3d {
 }
 
 /* ============================================================
-   V4.2 電線即時量測卡 (#wire-meter-card)
+   V4.7.2 電線即時量測卡 (#wire-meter-card：可拖曳＋右下角等比例縮放)
    ============================================================ */
 #wire-meter-card {
+  --wm-scale: 1;
   position: fixed;
   top: 72px;
   left: 16px;
-  z-index: 55;
-  width: min(88vw, 290px);
-  background: rgba(15, 23, 42, 0.92);
+  z-index: 65;
+  width: calc(290px * var(--wm-scale));
+  max-width: calc(100vw - 20px);
+  background: rgba(15, 23, 42, 0.94);
   color: #f8fafc;
-  border: 1px solid rgba(56, 189, 248, 0.45);
-  border-radius: 16px;
-  box-shadow: 0 16px 36px rgba(2, 6, 23, 0.45);
-  backdrop-filter: blur(10px);
-  padding: 13px 15px;
+  border: 1.5px solid rgba(56, 189, 248, 0.5);
+  border-radius: calc(16px * var(--wm-scale));
+  box-shadow: 0 18px 40px rgba(2, 6, 23, 0.52);
+  backdrop-filter: blur(12px);
+  padding: calc(12px * var(--wm-scale)) calc(14px * var(--wm-scale)) calc(15px * var(--wm-scale));
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: calc(9px * var(--wm-scale));
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+#wire-meter-card.wm-dragging,
+#wire-meter-card.wm-resizing {
+  border-color: rgba(125, 211, 252, 0.92);
+  box-shadow: 0 22px 48px rgba(2, 6, 23, 0.65), 0 0 0 2px rgba(56, 189, 248, 0.28);
 }
 .wm-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-size: 13px;
+  gap: calc(8px * var(--wm-scale));
+  font-size: calc(13px * var(--wm-scale));
   font-weight: 800;
   color: #38bdf8;
+  cursor: move;
+  cursor: grab;
+  padding: calc(2px * var(--wm-scale)) 0;
+  touch-action: none;
 }
+#wire-meter-card.wm-dragging .wm-header { cursor: grabbing; }
+.wm-title {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(6px * var(--wm-scale));
+  min-width: 0;
+}
+.wm-grip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: calc(20px * var(--wm-scale));
+  height: calc(20px * var(--wm-scale));
+  border-radius: calc(6px * var(--wm-scale));
+  background: rgba(56, 189, 248, 0.16);
+  color: #7dd3fc;
+  font-size: calc(12px * var(--wm-scale));
+  flex-shrink: 0;
+}
+.wm-head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(4px * var(--wm-scale));
+  flex-shrink: 0;
+}
+.wm-icon-btn,
 .wm-close {
   color: #94a3b8;
-  font-size: 14px;
-  padding: 2px 6px;
-  border-radius: 6px;
+  font-size: calc(14px * var(--wm-scale));
+  padding: calc(3px * var(--wm-scale)) calc(7px * var(--wm-scale));
+  border-radius: calc(7px * var(--wm-scale));
+  line-height: 1;
 }
-.wm-close:hover { background: rgba(255,255,255,0.1); color: #ffffff; }
+.wm-icon-btn:hover,
+.wm-close:hover { background: rgba(255,255,255,0.12); color: #ffffff; }
 .wm-metrics {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 8px;
+  gap: calc(8px * var(--wm-scale));
 }
 .wm-box {
   background: rgba(30, 41, 59, 0.85);
-  border: 1px solid rgba(148, 163, 184, 0.22);
-  border-radius: 11px;
-  padding: 8px 10px;
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  border-radius: calc(11px * var(--wm-scale));
+  padding: calc(8px * var(--wm-scale)) calc(10px * var(--wm-scale));
 }
 .wm-label {
-  font-size: 10.5px;
+  font-size: calc(10.5px * var(--wm-scale));
   color: #94a3b8;
   font-weight: 700;
 }
 .wm-val {
-  font-size: 18px;
+  font-size: calc(18px * var(--wm-scale));
   font-weight: 900;
-  margin-top: 2px;
+  margin-top: calc(2px * var(--wm-scale));
   color: #fef08a;
   font-variant-numeric: tabular-nums;
+  line-height: 1.15;
 }
 .wm-val.volt { color: #38bdf8; }
 .wm-sub {
-  font-size: 10.5px;
+  font-size: calc(10.5px * var(--wm-scale));
   color: #cbd5e1;
-  margin-top: 2px;
+  margin-top: calc(2px * var(--wm-scale));
 }
 .wm-bar-wrap {
-  height: 6px;
+  height: calc(6px * var(--wm-scale));
   border-radius: 999px;
   background: rgba(148, 163, 184, 0.2);
   overflow: hidden;
-  margin-top: 4px;
+  margin-top: calc(4px * var(--wm-scale));
 }
 .wm-bar-fill {
   height: 100%;
@@ -403,12 +447,45 @@ body.mode-3d {
   transition: width 0.25s ease;
 }
 .wm-flow {
-  font-size: 11.5px;
+  font-size: calc(11.5px * var(--wm-scale));
   color: #e2e8f0;
-  background: rgba(51, 65, 85, 0.55);
-  border-radius: 9px;
-  padding: 7px 10px;
+  background: rgba(51, 65, 85, 0.58);
+  border-radius: calc(9px * var(--wm-scale));
+  padding: calc(7px * var(--wm-scale)) calc(10px * var(--wm-scale));
   line-height: 1.45;
+}
+.wm-xray-btn {
+  font-size: calc(12.5px * var(--wm-scale));
+  padding: calc(8px * var(--wm-scale)) calc(12px * var(--wm-scale));
+  border-radius: calc(10px * var(--wm-scale));
+}
+/* 右下角 L 形觸控縮放角標（內含 34×34px 隱形觸控熱區，支援 iPad 手指拉放） */
+.wm-resize-handle {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 34px;
+  height: 34px;
+  cursor: nwse-resize;
+  touch-action: none;
+  z-index: 4;
+}
+.wm-resize-handle::after {
+  content: '';
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  width: 12px;
+  height: 12px;
+  border-right: 3px solid rgba(125, 211, 252, 0.85);
+  border-bottom: 3px solid rgba(125, 211, 252, 0.85);
+  border-bottom-right-radius: 4px;
+  transition: border-color 0.15s, transform 0.15s;
+}
+.wm-resize-handle:hover::after,
+#wire-meter-card.wm-resizing .wm-resize-handle::after {
+  border-color: #ffffff;
+  transform: scale(1.14);
 }
 
 

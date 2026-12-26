@@ -356,7 +356,7 @@
   function drawXrayBattery(ctx, node, info, t) {
     const { st, hasCurrent, isDetached } = info;
     const fallbackCurve = App.engine.getBatteryCurve
-      ? App.engine.getBatteryCurve(node.fault === 'dead' ? 0 : 1, node.type === 'dc' ? 3.0 : 1.5)
+      ? App.engine.getBatteryCurve(node.fault === 'dead' ? 0.05 : 1, node.type === 'dc' ? 3.0 : 1.5)
       : { soc: 1, emf: 1.5, rInt: 0.45 };
     const soc = (typeof st.soc === 'number') ? st.soc : fallbackCurve.soc;
     const emf = (typeof st.emf === 'number') ? st.emf : fallbackCurve.emf;
@@ -384,8 +384,8 @@
     ctx.fillStyle = 'rgba(15, 23, 42, 0.9)';
     ctx.fillRect(132, 100, 276, 102);
 
-    // 動態化學能儲量條（隨通電放電下降，即使 0% 仍保留一小條暗橘殘餘反應層！）
-    const chemW = Math.max(18, Math.round(276 * Math.max(0.08, soc)));
+    // 動態化學能儲量條（5% 殘壓區保留暗橘反應層，0% 完全耗盡時歸零！）
+    const chemW = soc <= 0.002 ? 0 : Math.max(12, Math.round(276 * Math.max(0.04, soc)));
     const chemCol = st.overheat
       ? 'rgba(239, 68, 68, 0.45)'
       : isLow
@@ -447,11 +447,18 @@
     if (st.overheat) {
       return { badge: '🔥 短路危險！', col: '#dc2626', text: '正負極沒經過燈泡直接連通，電池內部劇烈反應會快速發燙並瞬間耗盡電量！' };
     }
+    if (soc <= 0.002 || emf < 0.02) {
+      return {
+        badge: '🪫 電量完全耗盡 (0.00V)',
+        col: '#475569',
+        text: `電池內部的化學反應已完全結束，開路電壓歸零（0.00V）、內阻飆升至 ${Math.round(rInt)}Ω，不再輸出任何電流。按「🔋 換新電池」即可重新實驗！`
+      };
+    }
     if (isLow) {
       return {
         badge: `🪫 電力不足 (${emf.toFixed(2)}V)`,
         col: '#d97706',
-        text: `電池裡其實還有 ${emf.toFixed(2)}V 的殘餘電壓（不是完全 0V 喔！），但化學物質快用完、內阻升高到 ${rInt.toFixed(1)}Ω，接上燈泡時端電壓剩 ${termV.toFixed(2)}V，推不動燈泡發亮！`
+        text: `電池裡現在還有 ${emf.toFixed(2)}V 的殘餘電壓（尚未完全歸零！），但內阻升高到 ${rInt.toFixed(1)}Ω、端電壓剩 ${termV.toFixed(2)}V 推不動燈泡；若繼續通電快轉，最終會完全耗盡降到 0.00V。`
       };
     }
     if (isMid && active) {

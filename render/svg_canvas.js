@@ -15,7 +15,8 @@
   function updateViewportTransform() {
     App.dom.viewportEl.setAttribute('transform', `translate(${state.pan.x}, ${state.pan.y}) scale(${state.zoom})`);
     App.dom.gridPattern.setAttribute('patternTransform', `translate(${state.pan.x}, ${state.pan.y}) scale(${state.zoom})`);
-    document.getElementById('btn-zoom-reset').textContent = `${Math.round(state.zoom * 100)}%`;
+    if (state.view3d && App.render.syncZoomBadge3D) App.render.syncZoomBadge3D();
+    else document.getElementById('btn-zoom-reset').textContent = `${Math.round(state.zoom * 100)}%`;
   }
 
   function renderAll() {
@@ -90,19 +91,33 @@
 
       const isInspected = state.isSimulating && state.inspectedEdgeId === edge.id;
       const isEditSelEdge = !state.isSimulating && state.selectedEdgeId === edge.id;
-      const canShowTeacherFault = Boolean(state.flags && state.flags.showFaultEditor) && !(App.isStudentEdition && App.isStudentEdition());
+      const canShowTeacherFault = Boolean(state.flags && state.flags.showFaultEditor);
       const isTeacherBrokenEdge = !state.isSimulating && canShowTeacherFault && edge.fault === 'broken';
       const wireCursor = (!state.isSimulating && (state.mode === 'delete' || state.mode === 'select')) || state.isSimulating ? 'pointer' : 'default';
       const midPt = pts.length >= 2 ? {
         x: (pts[0].x + pts[pts.length - 1].x) / 2,
         y: (pts[0].y + pts[pts.length - 1].y) / 2 + ((edge.lineMode || 'orthogonal') === 'curve' ? 14 : 0)
       } : null;
+      const multiCols = (!isShort && !isDetached && activeInfo && state.rainbowPaths
+        && Array.isArray(activeInfo.branchColors) && activeInfo.branchColors.length >= 2)
+        ? activeInfo.branchColors
+        : null;
+      const overlayPathsHtml = multiCols
+        ? multiCols.slice(1).map((mc, mIdx) => {
+            const seg = 12;
+            const gap = seg * (multiCols.length - 1);
+            const offset = seg * (mIdx + 1);
+            return `<path d="${d}" stroke="${mc}" stroke-width="${width}" stroke-dasharray="${seg} ${gap}" stroke-dashoffset="${offset}" stroke-linecap="butt" fill="none" pointer-events="none" />`;
+          }).join('')
+        : '';
+
       edgesHtml += `
         <g class="edge-group" data-edge-id="${edge.id}" opacity="${opacity}">
           <path d="${d}" stroke="transparent" stroke-width="20" fill="none" style="cursor:${wireCursor}" />
           ${isInspected ? `<path d="${d}" stroke="#38bdf8" stroke-width="${width + 7}" opacity="0.7" stroke-linecap="round" fill="none" pointer-events="none" />` : ''}
           ${isEditSelEdge ? `<path d="${d}" stroke="#3b82f6" stroke-width="${width + 6}" opacity="0.45" stroke-linecap="round" fill="none" pointer-events="none" />` : ''}
           <path id="edge-path-${edge.id}" class="${cls}" d="${d}" stroke="${isTeacherBrokenEdge ? '#7c3aed' : stroke}" stroke-width="${width}" ${isTeacherBrokenEdge ? 'stroke-dasharray="7 4"' : dash} stroke-linecap="round" fill="none" pointer-events="none" />
+          ${overlayPathsHtml}
           ${(isTeacherBrokenEdge && midPt) ? `<g transform="translate(${midPt.x.toFixed(1)}, ${midPt.y.toFixed(1)})" pointer-events="none"><rect x="-28" y="-9" width="56" height="17" rx="8" fill="#7c3aed" /><text x="0" y="2.5" text-anchor="middle" font-size="9.5" fill="white" font-weight="bold">🕵️ 內斷</text></g>` : ''}
         </g>`;
     });
@@ -172,7 +187,7 @@
       }
 
       let badgesHtml = '';
-      if (!state.isSimulating && node.fault && state.flags && state.flags.showFaultEditor && !(App.isStudentEdition && App.isStudentEdition())) {
+      if (!state.isSimulating && node.fault && state.flags && state.flags.showFaultEditor) {
         const fTxt = node.fault === 'dead' ? '🕵️ 電力不足' : node.fault === 'burned' ? '🕵️ 隱藏燒斷' : '🕵️ 故障';
         badgesHtml += `<g transform="translate(0, -40)" pointer-events="none"><rect x="-34" y="-10" width="68" height="17" rx="8" fill="#7c3aed" /><text x="0" y="2" text-anchor="middle" font-size="9.5" fill="white" font-weight="bold">${fTxt}</text></g>`;
       }
@@ -326,17 +341,26 @@
 
       const isCapChg = activeInfo.capFlow === 'charging';
       const isPos = activeInfo.isDC || halfCycle === 1;
+      const multiCols = (!isShort && !isCapChg && state.rainbowPaths
+        && Array.isArray(activeInfo.branchColors) && activeInfo.branchColors.length >= 2)
+        ? activeInfo.branchColors
+        : null;
+      const effSpacing = multiCols ? 30 : spacing;
+      const effOffset = ((rawPhase % effSpacing) + effSpacing) % effSpacing;
       const halo = isShort ? '#fecaca' : (isCapChg ? '#bae6fd' : (isPos ? '#fef08a' : '#a5f3fc'));
-      const core = isShort ? '#dc2626' : (isCapChg ? '#0284c7' : (state.rainbowPaths && activeInfo.branchColor ? activeInfo.branchColor : (isPos ? '#f59e0b' : '#06b6d4')));
+      const baseCore = isShort ? '#dc2626' : (isCapChg ? '#0284c7' : (state.rainbowPaths && activeInfo.branchColor ? activeInfo.branchColor : (isPos ? '#f59e0b' : '#06b6d4')));
 
-      for (let dist = offset; dist < totalLen; dist += spacing) {
+      let bIdx = 0;
+      for (let dist = effOffset; dist < totalLen; dist += effSpacing, bIdx++) {
         const pt = pathEl.getPointAtLength(dist);
+        const core = multiCols ? multiCols[bIdx % multiCols.length] : baseCore;
+        const bHalo = multiCols ? core : halo;
         const bHaloR = activeInfo.weakTrickle ? 5.2 : 7.5;
         const bCoreR = activeInfo.weakTrickle ? 3.2 : 4.8;
         const bOp = activeInfo.weakTrickle ? 0.58 : 1;
         ballsHtml += `
           <g transform="translate(${pt.x.toFixed(1)}, ${pt.y.toFixed(1)})" opacity="${bOp}" pointer-events="none">
-            <circle r="${bHaloR}" fill="${halo}" opacity="0.6" />
+            <circle r="${bHaloR}" fill="${bHalo}" opacity="${multiCols ? '0.32' : '0.6'}" />
             <circle r="${bCoreR}" fill="${core}" />
             <circle cx="-1.2" cy="-1.2" r="${activeInfo.weakTrickle ? 1.1 : 1.6}" fill="#ffffff" opacity="0.92" />
           </g>`;
@@ -378,7 +402,20 @@
             if (stEl && state.simResult.statusText) stEl.textContent = state.simResult.statusText;
             if (state.inspectedEdgeId && App.ui.renderWireMeterCard) App.ui.renderWireMeterCard();
           }
-        } else if (state.simTimeRate > 0 && App.engine.advanceBatteryDischarge) {
+        } else {
+          const hasDcCap = state.nodes.some(n => (n.type === 'capacitor' || n.type === 'electrolytic_cap') && !state.detachedNodeIds.has(n.id));
+          if (hasDcCap && App.engine.advanceDCCapacitors) {
+            state._dcCapAccumMs = (state._dcCapAccumMs || 0) + dt;
+            if (state._dcCapAccumMs >= 80) {
+              const dtSec = state._dcCapAccumMs / 1000;
+              state._dcCapAccumMs = 0;
+              state.simResult = App.engine.advanceDCCapacitors(dtSec);
+              const stEl = document.getElementById('sim-status-text');
+              if (stEl && state.simResult.statusText) stEl.textContent = state.simResult.statusText;
+              if (state.inspectedEdgeId && App.ui.renderWireMeterCard) App.ui.renderWireMeterCard();
+            }
+          }
+          if (state.simTimeRate > 0 && App.engine.advanceBatteryDischarge) {
           state._dcAccumMs = (state._dcAccumMs || 0) + dt;
           if (state._dcAccumMs >= 100) {
             const dtMin = (state._dcAccumMs / 1000) * state.simTimeRate;
@@ -398,6 +435,7 @@
               if (state.inspectedEdgeId && App.ui.renderWireMeterCard) App.ui.renderWireMeterCard();
               if (App.ui.updateSimTimeUI) App.ui.updateSimTimeUI();
             }
+          }
           }
         }
         advanceEdgePhases(dtTick);

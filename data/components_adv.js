@@ -290,7 +290,7 @@ const COMPONENT_DEF = {
       </g>`
   },
   resistor: {
-    label: '電阻 (1kΩ)', width: 60, height: 40,
+    label: '電阻 (20Ω)', width: 60, height: 40,
     anchors: [{ x: -30, y: 0 }, { x: 30, y: 0 }],
     render: () => `
       <g stroke="currentColor" stroke-width="2" fill="none">
