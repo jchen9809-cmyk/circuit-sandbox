@@ -246,8 +246,16 @@
             break;
           }
           case 'resistor':
-            stampR(p(0), p(1), 100.0);
+            stampR(p(0), p(1), 20.0);
             break;
+          case 'bulb_tungsten':
+            if (n.fault !== 'burned') stampR(p(0), p(1), 10.0);
+            break;
+          case 'material_probe': {
+            const mat = App.data.getMaterialById(st.materialId || n.materialId || 'iron_ruler');
+            if (mat && mat.resistance < 1e8) stampR(p(0), p(1), Math.max(0.05, mat.resistance));
+            break;
+          }
           case 'heater':
             stampR(p(0), p(1), 25.0);
             break;
@@ -261,7 +269,7 @@
             break;
           case 'switch':
           case 'switch_knife':
-            if (st.closed) stampR(p(0), p(1), 0.05);
+            if (App.engine.isSwitchClosed ? App.engine.isSwitchClosed(n) : Boolean(st.closed)) stampR(p(0), p(1), 0.05);
             break;
           case 'thermostat':
             if (st.closed !== false) stampR(p(0), p(1), 0.05);
@@ -454,6 +462,17 @@
           const gear = xcNode ? (state.simStates[xcNode.id]?.gear ?? 2) : 2;
           activeLoads.set(n.id, { powerLevel: gear === 1 ? 1 : 2 });
         }
+      } else if (n.type === 'bulb_tungsten') {
+        const absV = Math.abs((V[p0] || 0) - (V[p1] || 0));
+        const hiddenBurned = n.fault === 'burned';
+        const burned = hiddenBurned;
+        let level = 0;
+        if (!burned) {
+          if (absV >= 2.15) level = 3;
+          else if (absV >= 1.05) level = 2;
+          else if (absV >= 0.35) level = 1;
+        }
+        activeLoads.set(n.id, { voltage: absV, level, burned, hiddenBurned });
       } else if (n.type === 'motor' || n.type === 'motor_fan') {
         const dv = (V[p0] || 0) - (V[p1] || 0);
         if (Math.abs(dv) > 1.0) {

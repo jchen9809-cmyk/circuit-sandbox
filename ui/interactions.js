@@ -8,6 +8,7 @@
 
   function bindCanvasInteractions() {
     let pinch2DCooldownUntil = 0;
+    let wireDragStart = null; // 僅在連線模式使用：{ pid, clientX, clientY, dragged }
 
     // V4.7.4 全域防止 iPadOS / iOS WebKit 原生雙指網頁縮放與雙擊爆框
     ['gesturestart', 'gesturechange', 'gestureend'].forEach(evtName => {
@@ -30,6 +31,13 @@
       window.visualViewport.addEventListener('scroll', syncViewport);
     }
 
+    function hasDuplicateEdge(n1, a1, n2, a2) {
+      return state.edges.some(ed =>
+        (ed.from === n1 && ed.fromAnchor === a1 && ed.to === n2 && ed.toAnchor === a2) ||
+        (ed.from === n2 && ed.fromAnchor === a2 && ed.to === n1 && ed.toAnchor === a1)
+      );
+    }
+
     // ============================================================
     App.dom.svgEl.addEventListener('pointerdown', (e) => {
       App.ui.closeAllMenus();
@@ -37,7 +45,7 @@
       App.runtime.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
 
       if (App.runtime.pointers.size === 2) {
-        App.runtime.isPanning = false; App.runtime.draggingNodes = null; App.runtime.boxSelectRect = null;
+        App.runtime.isPanning = false; App.runtime.draggingNodes = null; App.runtime.boxSelectRect = null; wireDragStart = null;
         const [p1, p2] = [...App.runtime.pointers.values()];
         App.runtime.pinchStart = {
           dist: Math.hypot(p2.x - p1.x, p2.y - p1.y) || 1,
@@ -56,21 +64,26 @@
         if (!state.connectingFrom) {
           state.connectingFrom = { nodeId, anchorIndex };
           state.waypoints = [];
-          state.livePos = App.engine.clientToWorld(e.clientX, e.clientY);
+          state.livePos = App.engine.clientToWorld(e.clientX, e.clientY, false);
+          wireDragStart = { pid: e.pointerId, clientX: e.clientX, clientY: e.clientY, dragged: false };
         } else if (state.connectingFrom.nodeId === nodeId && state.connectingFrom.anchorIndex === anchorIndex) {
-          state.connectingFrom = null; state.waypoints = []; state.livePos = null;
+          state.connectingFrom = null; state.waypoints = []; state.livePos = null; wireDragStart = null;
         } else {
-          state.edges.push({
-            id: `edge_${Date.now()}`,
-            from: state.connectingFrom.nodeId,
-            fromAnchor: state.connectingFrom.anchorIndex,
-            to: nodeId,
-            toAnchor: anchorIndex,
-            waypoints: [...state.waypoints],
-            lineMode: state.lineMode
-          });
-          state.connectingFrom = null; state.waypoints = []; state.livePos = null;
-          App.engine.pushHistory();
+          if (hasDuplicateEdge(state.connectingFrom.nodeId, state.connectingFrom.anchorIndex, nodeId, anchorIndex)) {
+            App.engine.showToast('⚠️ 這兩個接點之間已經連過電線囉！', true);
+          } else {
+            state.edges.push({
+              id: `edge_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
+              from: state.connectingFrom.nodeId,
+              fromAnchor: state.connectingFrom.anchorIndex,
+              to: nodeId,
+              toAnchor: anchorIndex,
+              waypoints: [...state.waypoints],
+              lineMode: state.lineMode
+            });
+            App.engine.pushHistory();
+          }
+          state.connectingFrom = null; state.waypoints = []; state.livePos = null; wireDragStart = null;
         }
         App.render.renderAll();
         return;
@@ -132,24 +145,41 @@
         return;
       }
 
-      if (!state.isSimulating && state.mode === 'connect' && state.connectingFrom) {
+      if (!state.isSimulating && state.mode === 'connect') {
         const rawPt = App.engine.clientToWorld(e.clientX, e.clientY, false);
-        const snap = App.engine.findNearestAnchor(rawPt, 28, state.connectingFrom.nodeId);
-        if (snap) {
-          state.edges.push({
-            id: `edge_${Date.now()}`,
-            from: state.connectingFrom.nodeId,
-            fromAnchor: state.connectingFrom.anchorIndex,
-            to: snap.nodeId,
-            toAnchor: snap.anchorIndex,
-            waypoints: [...state.waypoints],
-            lineMode: state.lineMode
-          });
-          state.connectingFrom = null; state.waypoints = []; state.livePos = null;
-          App.engine.pushHistory(); App.render.renderAll(); return;
+        if (state.connectingFrom) {
+          const snap = App.engine.findNearestAnchor(rawPt, 36, state.connectingFrom);
+          if (snap) {
+            if (hasDuplicateEdge(state.connectingFrom.nodeId, state.connectingFrom.anchorIndex, snap.nodeId, snap.anchorIndex)) {
+              App.engine.showToast('⚠️ 這兩個接點之間已經連過電線囉！', true);
+            } else {
+              state.edges.push({
+                id: `edge_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
+                from: state.connectingFrom.nodeId,
+                fromAnchor: state.connectingFrom.anchorIndex,
+                to: snap.nodeId,
+                toAnchor: snap.anchorIndex,
+                waypoints: [...state.waypoints],
+                lineMode: state.lineMode
+              });
+              App.engine.pushHistory();
+            }
+            state.connectingFrom = null; state.waypoints = []; state.livePos = null; wireDragStart = null;
+            App.render.renderAll(); return;
+          }
+          state.waypoints.push(App.engine.clientToWorld(e.clientX, e.clientY));
+          App.render.renderAll(); return;
+        } else {
+          // 連線模式剛起手時，即使手指略偏離藍點（36px 內）也能磁吸起線並支援按住拖曳直連
+          const startSnap = App.engine.findNearestAnchor(rawPt, 36, null);
+          if (startSnap) {
+            state.connectingFrom = { nodeId: startSnap.nodeId, anchorIndex: startSnap.anchorIndex };
+            state.waypoints = [];
+            state.livePos = rawPt;
+            wireDragStart = { pid: e.pointerId, clientX: e.clientX, clientY: e.clientY, dragged: false };
+            App.render.renderAll(); return;
+          }
         }
-        state.waypoints.push(App.engine.clientToWorld(e.clientX, e.clientY));
-        App.render.renderAll(); return;
       }
 
       if (!state.isSimulating && state.mode === 'boxSelect') {
@@ -184,8 +214,14 @@
       }
 
       if (!state.isSimulating && state.mode === 'connect' && state.connectingFrom) {
-        state.livePos = App.engine.clientToWorld(e.clientX, e.clientY);
+        if (wireDragStart && e.pointerId === wireDragStart.pid && !wireDragStart.dragged) {
+          if (Math.hypot(e.clientX - wireDragStart.clientX, e.clientY - wireDragStart.clientY) > 14) {
+            wireDragStart.dragged = true;
+          }
+        }
+        state.livePos = App.engine.clientToWorld(e.clientX, e.clientY, false);
         App.render.renderAll();
+        if (wireDragStart && e.pointerId === wireDragStart.pid) return;
       }
       if (App.runtime.isPanning) {
         state.pan.x = e.clientX - App.runtime.panOrigin.x;
@@ -241,6 +277,32 @@
       if (App.runtime.draggingNodes) {
         if (App.runtime.draggingNodes.moved) App.engine.pushHistory();
         App.runtime.draggingNodes = null;
+      }
+      if (wireDragStart && e.pointerId === wireDragStart.pid) {
+        const wasDragged = wireDragStart.dragged;
+        wireDragStart = null;
+        if (wasDragged && !state.isSimulating && state.mode === 'connect' && state.connectingFrom) {
+          const rawPt = App.engine.clientToWorld(e.clientX, e.clientY, false);
+          const snap = App.engine.findNearestAnchor(rawPt, 36, state.connectingFrom);
+          if (snap) {
+            if (hasDuplicateEdge(state.connectingFrom.nodeId, state.connectingFrom.anchorIndex, snap.nodeId, snap.anchorIndex)) {
+              App.engine.showToast('⚠️ 這兩個接點之間已經連過電線囉！', true);
+            } else {
+              state.edges.push({
+                id: `edge_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
+                from: state.connectingFrom.nodeId,
+                fromAnchor: state.connectingFrom.anchorIndex,
+                to: snap.nodeId,
+                toAnchor: snap.anchorIndex,
+                waypoints: [...state.waypoints],
+                lineMode: state.lineMode
+              });
+              App.engine.pushHistory();
+            }
+            state.connectingFrom = null; state.waypoints = []; state.livePos = null;
+            App.render.renderAll();
+          }
+        }
       }
       if (App.runtime.isPanning) {
         App.runtime.isPanning = false;

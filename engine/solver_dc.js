@@ -93,6 +93,23 @@
     );
   }
 
+  function shouldUseDCSolver() {
+    const state = App.state;
+    const hasAcOnly = state.nodes.some(n =>
+      ['ac', 'transformer', 'bridge_rectifier', 'reg_7815', 'reg_7915', 'xc_2310', 'electrolytic_cap'].includes(n.type)
+    );
+    if (hasAcOnly) return false;
+    return state.gradeMode === 'elementary' || state.profile === 'middle' || hasElementaryParts(state.nodes);
+  }
+
+  function isSwitchClosed(node) {
+    const state = App.state;
+    const st = state.simStates[node.id];
+    // 編輯模式尚未模擬前，開關預設視為閉合（與按「啟動模擬」時的預設狀態完全一致）
+    if (!state.isSimulating && (!st || st.closed === undefined)) return true;
+    return Boolean(st && st.closed);
+  }
+
   function getSwitchActivePins(node, st, pinIndex) {
     const p0 = pinIndex.get(`${node.id}:0`);
     if (p0 === undefined) return null;
@@ -159,6 +176,7 @@
       if (!res) return;
       const u = `${edge.from}:${res.fIdx}`;
       const v = `${edge.to}:${res.tIdx}`;
+      if (u === v) return;
       resolvedWires.push({ edge, u, v, iu: getPinIdx(u), iv: getPinIdx(v), isBroken: edge.fault === 'broken' });
     });
 
@@ -258,7 +276,7 @@
             break;
           case 'switch_knife':
           case 'switch':
-            if (st.closed) unite(p0, p1);
+            if (isSwitchClosed(n)) unite(p0, p1);
             break;
           case 'thermostat':
             if (st.closed !== false) unite(p0, p1);
@@ -368,7 +386,7 @@
             break;
           case 'switch_knife':
           case 'switch':
-            if (st.closed) stampR(p0, p1, 0.02);
+            if (isSwitchClosed(n)) stampR(p0, p1, 0.02);
             break;
           case 'thermostat':
             if (st.closed !== false) stampR(p0, p1, 0.02);
@@ -505,7 +523,7 @@
       const p1 = pinIndex.get(`${n.id}:1`);
       if (p0 === undefined || p1 === undefined) return;
       if (n.type === 'switch_knife' || n.type === 'switch') {
-        if (st.closed) addCopperEdge(p0, p1, null);
+        if (isSwitchClosed(n)) addCopperEdge(p0, p1, null);
       } else if (n.type === 'thermostat') {
         if (st.closed !== false) addCopperEdge(p0, p1, null);
       } else if (n.type === 'alligator_red' || n.type === 'alligator_black') {
@@ -814,7 +832,7 @@
         const a = pinIndex.get(`${n.id}:0`), b = pinIndex.get(`${n.id}:1`);
         if (a === undefined || b === undefined) return;
         if ((n.type === 'bulb_tungsten' || n.type === 'heater') && burnedBulbs.has(n.id)) return;
-        if ((n.type === 'switch_knife' || n.type === 'switch') && !st.closed) return;
+        if ((n.type === 'switch_knife' || n.type === 'switch') && !isSwitchClosed(n)) return;
         if (n.type === 'thermostat' && st.closed === false) return;
         if (n.type === 'material_probe') {
           const mat = App.data.getMaterialById(st.materialId || n.materialId || 'iron_ruler');
@@ -902,7 +920,7 @@
           }
 
           if ((n.type === 'bulb_tungsten' || n.type === 'heater') && burnedBulbs.has(n.id)) return;
-          if ((n.type === 'switch_knife' || n.type === 'switch') && !st.closed) return;
+          if ((n.type === 'switch_knife' || n.type === 'switch') && !isSwitchClosed(n)) return;
           if (n.type === 'thermostat' && st.closed === false) return;
           if ((n.type === 'led_elem' || n.type === 'led' || n.type === 'diode') && !ledConducting.get(n.id)) return;
 
@@ -1140,6 +1158,8 @@
   }
 
   App.engine.hasElementaryParts = hasElementaryParts;
+  App.engine.shouldUseDCSolver = shouldUseDCSolver;
+  App.engine.isSwitchClosed = isSwitchClosed;
   App.engine.getBatteryCurve = getBatteryCurve;
   App.engine.getBatterySoc = getBatterySoc;
   App.engine.initBatteryChargeStates = initBatteryChargeStates;

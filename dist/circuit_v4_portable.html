@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <title>互動電路實驗室 (V4.7.4)</title>
+  <title>互動電路實驗室 (V4.7.6)</title>
 
   <!-- 外觀樣式層 -->
     <style>
@@ -186,7 +186,7 @@ button:disabled { opacity: 0.35; cursor: not-allowed; }
   z-index: 80;
 }
 .file-menu { width: 240px; display: flex; flex-direction: column; gap: 4px; }
-.comp-menu { width: 320px; max-height: 74vh; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
+.comp-menu { width: min(88vw, 326px); max-height: 78vh; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding-top: 6px; }
 .menu-item {
   width: 100%;
   text-align: left;
@@ -739,6 +739,57 @@ button:disabled { opacity: 0.35; cursor: not-allowed; }
 .comp-menu, .tpl-menu, .diag-list, .settings-body {
   touch-action: pan-y;
   -webkit-overflow-scrolling: touch;
+}
+
+
+/* V4.7.6 常駐式連續點選元件庫頂部列 */
+.comp-menu-head {
+  position: sticky;
+  top: -6px;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px 8px;
+  margin: -6px -2px 2px;
+  background: rgba(255, 255, 255, 0.96);
+  backdrop-filter: blur(6px);
+  border-bottom: 1px solid #e2e8f0;
+}
+.comp-menu-title {
+  font-size: 12.5px;
+  font-weight: 800;
+  color: #1e293b;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.comp-menu-tip {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #059669;
+  background: #ecfdf5;
+  padding: 2px 7px;
+  border-radius: 999px;
+}
+.comp-menu-close {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 800;
+  color: #64748b;
+  background: #f1f5f9;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.comp-menu-close:hover { background: #e2e8f0; color: #0f172a; }
+.comp-card:active {
+  transform: scale(0.94);
+  background: #eef2ff;
+  border-color: #6366f1;
 }
 
   </style>
@@ -1591,7 +1642,7 @@ body.mode-3d {
 
   <!-- 連線中浮動提示 -->
   <div id="connecting-badge" class="floating-bottom hidden">
-    <span>🔗 請點選目標接腳完成連線（靠近接腳會自動磁吸），或點空白處轉彎</span>
+    <span>🔗 拖曳到目標接腳放開，或直接點選目標接腳完成連線（點空白處可轉彎）</span>
     <button id="btn-cancel-wire">取消</button>
   </div>
 
@@ -1600,6 +1651,7 @@ body.mode-3d {
     <span id="selection-count" style="font-size:12px;font-weight:700;color:#475569;padding:0 6px;">已選取 1 個元件</span>
     <select id="sel-material-picker" class="mat-select hidden" title="選擇導電測試材質"></select>
     <button id="btn-toggle-fault" class="btn btn-fault hidden" style="min-height:36px;padding:6px 12px;" title="老師限定：設定隱藏故障，模擬時外觀正常不破梗">🕵️ 隱藏故障：正常</button>
+    <button id="btn-dup-sel" class="btn btn-ghost" style="min-height:36px;padding:6px 12px;" title="複製選取元件 (Ctrl+D)">📄 複製</button>
     <button id="btn-rotate-sel" class="btn btn-primary" style="min-height:36px;padding:6px 12px;">🔄 旋轉 90°</button>
     <button id="btn-delete-sel" class="btn btn-danger" style="min-height:36px;padding:6px 12px;">🗑️ 刪除</button>
     <button id="btn-clear-sel" class="btn btn-ghost" style="min-height:36px;padding:6px 10px;">✖</button>
@@ -1793,7 +1845,7 @@ body.mode-3d {
   'use strict';
 
   const App = (global.CircuitApp = {
-    version: '4.7.4',
+    version: '4.7.6',
     data: {},
     engine: {},
     render: {},
@@ -2010,13 +2062,15 @@ function buildPathD(points, modeType, lift25d = 0) {
   return d;
 }
 
-function findNearestAnchor(worldPt, maxDist = 28, excludeNodeId = null) {
+function findNearestAnchor(worldPt, maxDist = 36, excludeTarget = null) {
   let best = null;
   let bestD = maxDist;
+  const exIsObj = Boolean(excludeTarget && typeof excludeTarget === 'object');
   for (const n of state.nodes) {
-    if (excludeNodeId && n.id === excludeNodeId) continue;
+    if (!exIsObj && excludeTarget && n.id === excludeTarget) continue;
     const anchors = getAbsAnchors(n);
     anchors.forEach((a, idx) => {
+      if (exIsObj && n.id === excludeTarget.nodeId && idx === excludeTarget.anchorIndex) return;
       const d = Math.hypot(a.x - worldPt.x, a.y - worldPt.y);
       if (d < bestD) {
         bestD = d;
@@ -2769,6 +2823,40 @@ const CATEGORIES = [
 
   const state = App.state;
 
+  // V4.7.5 統一範本載入收尾：清除殘留快拆／量測／X光／計時狀態，支援 3D 模擬中無縫切換範本！
+  function finalizeTemplateLoad(toastMsg) {
+    state.inspectedEdgeId = null;
+    state.detachedNodeIds.clear();
+    state.detachedEdgeIds.clear();
+    state.predictMask = false;
+    state.simTimeRate = 0;
+    state.simElapsedMin = 0;
+    state._dcAccumMs = 0;
+    state._dcCapAccumMs = 0;
+    if (App.render.closeXray) App.render.closeXray();
+    if (App.engine.resetCapStates) App.engine.resetCapStates();
+    if (App.runtime.edgePhases) App.runtime.edgePhases.clear();
+    if (App.runtime.motorKinematics) App.runtime.motorKinematics.clear();
+    if (state.isSimulating) {
+      state.nodes.forEach(n => {
+        if (!state.simStates[n.id]) {
+          if (n.type === 'xc_2310') state.simStates[n.id] = { gear: 2 };
+          else if (n.type === 'thermostat') state.simStates[n.id] = { closed: true };
+          else if (n.type === 'switch' || n.type === 'switch_knife') state.simStates[n.id] = { closed: true };
+          else if (n.type === 'material_probe') state.simStates[n.id] = { materialId: n.materialId || 'iron_ruler' };
+          else if (['multi_switch', 'switch_3way', 'slide_switch'].includes(n.type)) state.simStates[n.id] = { pos: 0 };
+        }
+      });
+      if (App.engine.initBatteryChargeStates) App.engine.initBatteryChargeStates();
+      if (state.view3d && App.render.centerCameraOnCircuit) App.render.centerCameraOnCircuit();
+    }
+    fitView();
+    App.ui.closeAllMenus();
+    if (App.ui.renderWireMeterCard) App.ui.renderWireMeterCard();
+    App.render.renderAll();
+    if (toastMsg) App.engine.showToast(toastMsg);
+  }
+
 // ============================================================
 function loadHairDryerTemplate() {
   App.ui.setGradeMode('advanced', true);
@@ -2829,8 +2917,7 @@ function loadHairDryerTemplate() {
   ];
   state.simStates = { msw1: { gear: 2 }, th1: { closed: true } };
   App.engine.resetHistory(nodes, edges);
-  fitView(); App.ui.closeAllMenus(); App.render.renderAll();
-  App.engine.showToast('🌟 已載入吹風機教學範本！(全接腳已鎖定)');
+  finalizeTemplateLoad('🌟 已載入吹風機教學範本！(全接腳已鎖定)');
 }
 
 function load7815Template() {
@@ -2885,9 +2972,9 @@ function load7815Template() {
     { id: 'p25', from: 'nd_gnd5', fromAnchor: 0, to: 'nd_gnd6', toAnchor: 0 },
     { id: 'p26', from: 'led_pwr', fromAnchor: 1, to: 'nd_gnd6', toAnchor: 0 }
   ];
+  state.simStates = {};
   App.engine.resetHistory(nodes, edges);
-  fitView(); App.ui.closeAllMenus(); App.render.renderAll();
-  App.engine.showToast('⚡ 已載入 +15V 直流電源供應器範本 (7815)');
+  finalizeTemplateLoad('⚡ 已載入 +15V 直流電源供應器範本 (7815)');
 }
 
 function loadDualTemplate() {
@@ -2955,9 +3042,9 @@ function loadDualTemplate() {
     { id: 'd33', from: 'led_n', fromAnchor: 1, to: 'r_n', toAnchor: 0 },
     { id: 'd34', from: 'r_n', fromAnchor: 1, to: 'nd_n3', toAnchor: 0 }
   ];
+  state.simStates = {};
   App.engine.resetHistory(nodes, edges);
-  fitView(); App.ui.closeAllMenus(); App.render.renderAll();
-  App.engine.showToast('🔋 已載入 ±15V 雙電源供應器範本 (7815/7915)');
+  finalizeTemplateLoad('🔋 已載入 ±15V 雙電源供應器範本 (7815/7915)');
 }
 
 function fitView() {
@@ -2989,8 +3076,7 @@ function fitView() {
     ];
     state.simStates = { sw1: { closed: true } };
     App.engine.resetHistory(nodes, edges);
-    fitView(); App.ui.closeAllMenus(); App.render.renderAll();
-    App.engine.showToast('💡 已載入基本通路範本（試著按「⚡ 啟動模擬」！）');
+    finalizeTemplateLoad('💡 已載入基本通路範本（試著按「⚡ 啟動模擬」！）');
   }
 
   function loadElemCondTemplate() {
@@ -3007,8 +3093,7 @@ function fitView() {
     ];
     state.simStates = { mp1: { materialId: 'plastic' } };
     App.engine.resetHistory(nodes, edges);
-    fitView(); App.ui.closeAllMenus(); App.render.renderAll();
-    App.engine.showToast('🧪 已載入導電測試範本！模擬時點一下測試物就能換材質');
+    finalizeTemplateLoad('🧪 已載入導電測試範本！模擬時點一下測試物就能換材質');
   }
 
   function loadElemBulbSeriesTemplate() {
@@ -3025,8 +3110,7 @@ function fitView() {
     ];
     state.simStates = {};
     App.engine.resetHistory(nodes, edges);
-    fitView(); App.ui.closeAllMenus(); App.render.renderAll();
-    App.engine.showToast('🔗 已載入燈泡串聯範本（兩顆燈泡會變暗，拆一顆全熄滅）');
+    finalizeTemplateLoad('🔗 已載入燈泡串聯範本（兩顆燈泡會變暗，拆一顆全熄滅）');
   }
 
   function loadElemBulbParallelTemplate() {
@@ -3048,8 +3132,7 @@ function fitView() {
     ];
     state.simStates = {};
     App.engine.resetHistory(nodes, edges);
-    fitView(); App.ui.closeAllMenus(); App.render.renderAll();
-    App.engine.showToast('🌿 已載入燈泡並聯範本（按 🌈 通路透視＋✂️ 快拆超有感！）');
+    finalizeTemplateLoad('🌿 已載入燈泡並聯範本（按 🌈 通路透視＋✂️ 快拆超有感！）');
   }
 
   function loadElemBattSeriesTemplate() {
@@ -3069,8 +3152,7 @@ function fitView() {
     ];
     state.simStates = {};
     App.engine.resetHistory(nodes, edges);
-    fitView(); App.ui.closeAllMenus(); App.render.renderAll();
-    App.engine.showToast('🔋 已載入電池串聯範本（燈泡超亮＋風扇高速運轉！）');
+    finalizeTemplateLoad('🔋 已載入電池串聯範本（燈泡超亮＋風扇高速運轉！）');
   }
 
 
@@ -3099,8 +3181,7 @@ function fitView() {
     ];
     state.simStates = {};
     App.engine.resetHistory(nodes, edges);
-    fitView(); App.ui.closeAllMenus(); App.render.renderAll();
-    App.engine.showToast('⚖️ 已載入「串聯 vs 並聯」雙電路並排對比組！啟動模擬後試試快轉＋點電線');
+    finalizeTemplateLoad('⚖️ 已載入「串聯 vs 並聯」雙電路並排對比組！啟動模擬後試試快轉＋點電線');
   }
 
   function loadCustomTemplate(tpl) {
@@ -3115,8 +3196,7 @@ function fitView() {
     }
     state.simStates = tpl.simStates ? JSON.parse(JSON.stringify(tpl.simStates)) : {};
     App.engine.resetHistory(tpl.nodes, tpl.edges);
-    fitView(); App.ui.closeAllMenus(); App.render.renderAll();
-    App.engine.showToast(`📌 已載入範本：${tpl.label || '自訂電路'}`);
+    finalizeTemplateLoad(`📌 已載入範本：${tpl.label || '自訂電路'}`);
   }
 
   Object.assign(App.data, {
@@ -3398,8 +3478,16 @@ function fitView() {
             break;
           }
           case 'resistor':
-            stampR(p(0), p(1), 100.0);
+            stampR(p(0), p(1), 20.0);
             break;
+          case 'bulb_tungsten':
+            if (n.fault !== 'burned') stampR(p(0), p(1), 10.0);
+            break;
+          case 'material_probe': {
+            const mat = App.data.getMaterialById(st.materialId || n.materialId || 'iron_ruler');
+            if (mat && mat.resistance < 1e8) stampR(p(0), p(1), Math.max(0.05, mat.resistance));
+            break;
+          }
           case 'heater':
             stampR(p(0), p(1), 25.0);
             break;
@@ -3413,7 +3501,7 @@ function fitView() {
             break;
           case 'switch':
           case 'switch_knife':
-            if (st.closed) stampR(p(0), p(1), 0.05);
+            if (App.engine.isSwitchClosed ? App.engine.isSwitchClosed(n) : Boolean(st.closed)) stampR(p(0), p(1), 0.05);
             break;
           case 'thermostat':
             if (st.closed !== false) stampR(p(0), p(1), 0.05);
@@ -3606,6 +3694,17 @@ function fitView() {
           const gear = xcNode ? (state.simStates[xcNode.id]?.gear ?? 2) : 2;
           activeLoads.set(n.id, { powerLevel: gear === 1 ? 1 : 2 });
         }
+      } else if (n.type === 'bulb_tungsten') {
+        const absV = Math.abs((V[p0] || 0) - (V[p1] || 0));
+        const hiddenBurned = n.fault === 'burned';
+        const burned = hiddenBurned;
+        let level = 0;
+        if (!burned) {
+          if (absV >= 2.15) level = 3;
+          else if (absV >= 1.05) level = 2;
+          else if (absV >= 0.35) level = 1;
+        }
+        activeLoads.set(n.id, { voltage: absV, level, burned, hiddenBurned });
       } else if (n.type === 'motor' || n.type === 'motor_fan') {
         const dv = (V[p0] || 0) - (V[p1] || 0);
         if (Math.abs(dv) > 1.0) {
@@ -3757,6 +3856,23 @@ function fitView() {
     );
   }
 
+  function shouldUseDCSolver() {
+    const state = App.state;
+    const hasAcOnly = state.nodes.some(n =>
+      ['ac', 'transformer', 'bridge_rectifier', 'reg_7815', 'reg_7915', 'xc_2310', 'electrolytic_cap'].includes(n.type)
+    );
+    if (hasAcOnly) return false;
+    return state.gradeMode === 'elementary' || state.profile === 'middle' || hasElementaryParts(state.nodes);
+  }
+
+  function isSwitchClosed(node) {
+    const state = App.state;
+    const st = state.simStates[node.id];
+    // 編輯模式尚未模擬前，開關預設視為閉合（與按「啟動模擬」時的預設狀態完全一致）
+    if (!state.isSimulating && (!st || st.closed === undefined)) return true;
+    return Boolean(st && st.closed);
+  }
+
   function getSwitchActivePins(node, st, pinIndex) {
     const p0 = pinIndex.get(`${node.id}:0`);
     if (p0 === undefined) return null;
@@ -3823,6 +3939,7 @@ function fitView() {
       if (!res) return;
       const u = `${edge.from}:${res.fIdx}`;
       const v = `${edge.to}:${res.tIdx}`;
+      if (u === v) return;
       resolvedWires.push({ edge, u, v, iu: getPinIdx(u), iv: getPinIdx(v), isBroken: edge.fault === 'broken' });
     });
 
@@ -3922,7 +4039,7 @@ function fitView() {
             break;
           case 'switch_knife':
           case 'switch':
-            if (st.closed) unite(p0, p1);
+            if (isSwitchClosed(n)) unite(p0, p1);
             break;
           case 'thermostat':
             if (st.closed !== false) unite(p0, p1);
@@ -4032,7 +4149,7 @@ function fitView() {
             break;
           case 'switch_knife':
           case 'switch':
-            if (st.closed) stampR(p0, p1, 0.02);
+            if (isSwitchClosed(n)) stampR(p0, p1, 0.02);
             break;
           case 'thermostat':
             if (st.closed !== false) stampR(p0, p1, 0.02);
@@ -4169,7 +4286,7 @@ function fitView() {
       const p1 = pinIndex.get(`${n.id}:1`);
       if (p0 === undefined || p1 === undefined) return;
       if (n.type === 'switch_knife' || n.type === 'switch') {
-        if (st.closed) addCopperEdge(p0, p1, null);
+        if (isSwitchClosed(n)) addCopperEdge(p0, p1, null);
       } else if (n.type === 'thermostat') {
         if (st.closed !== false) addCopperEdge(p0, p1, null);
       } else if (n.type === 'alligator_red' || n.type === 'alligator_black') {
@@ -4478,7 +4595,7 @@ function fitView() {
         const a = pinIndex.get(`${n.id}:0`), b = pinIndex.get(`${n.id}:1`);
         if (a === undefined || b === undefined) return;
         if ((n.type === 'bulb_tungsten' || n.type === 'heater') && burnedBulbs.has(n.id)) return;
-        if ((n.type === 'switch_knife' || n.type === 'switch') && !st.closed) return;
+        if ((n.type === 'switch_knife' || n.type === 'switch') && !isSwitchClosed(n)) return;
         if (n.type === 'thermostat' && st.closed === false) return;
         if (n.type === 'material_probe') {
           const mat = App.data.getMaterialById(st.materialId || n.materialId || 'iron_ruler');
@@ -4566,7 +4683,7 @@ function fitView() {
           }
 
           if ((n.type === 'bulb_tungsten' || n.type === 'heater') && burnedBulbs.has(n.id)) return;
-          if ((n.type === 'switch_knife' || n.type === 'switch') && !st.closed) return;
+          if ((n.type === 'switch_knife' || n.type === 'switch') && !isSwitchClosed(n)) return;
           if (n.type === 'thermostat' && st.closed === false) return;
           if ((n.type === 'led_elem' || n.type === 'led' || n.type === 'diode') && !ledConducting.get(n.id)) return;
 
@@ -4804,6 +4921,8 @@ function fitView() {
   }
 
   App.engine.hasElementaryParts = hasElementaryParts;
+  App.engine.shouldUseDCSolver = shouldUseDCSolver;
+  App.engine.isSwitchClosed = isSwitchClosed;
   App.engine.getBatteryCurve = getBatteryCurve;
   App.engine.getBatterySoc = getBatterySoc;
   App.engine.initBatteryChargeStates = initBatteryChargeStates;
@@ -4979,9 +5098,155 @@ function runElementaryDiagnostics() {
     }
   }
 
+  // ----------------------------------------------------------
+  // V4.7.5 全域拓撲探針 1：同電位自閉環偵測（抓出「燈泡兩隻腳全接在電池同一頭」等假接通！）
+  // ----------------------------------------------------------
+  const copperParent = new Map();
+  const cFind = (k) => {
+    if (!copperParent.has(k)) copperParent.set(k, k);
+    let r = k;
+    while (copperParent.get(r) !== r) r = copperParent.get(r);
+    let cur = k;
+    while (copperParent.get(cur) !== r) {
+      const nxt = copperParent.get(cur);
+      copperParent.set(cur, r);
+      cur = nxt;
+    }
+    return r;
+  };
+  const cUnite = (a, b) => {
+    const ra = cFind(a), rb = cFind(b);
+    if (ra !== rb) copperParent.set(rb, ra);
+  };
+
+  // 建立純銅線＋閉合開關等電位網（注意：老師隱藏電線內斷在拓撲上視為完整，確保盲測絕不破梗）
+  state.edges.forEach(edge => {
+    if (state.detachedEdgeIds.has(edge.id)) return;
+    if (state.detachedNodeIds.has(edge.from) || state.detachedNodeIds.has(edge.to)) return;
+    const res = App.engine.resolveEdgeAnchors(edge, nodeMap);
+    if (!res) return;
+    const u = `${edge.from}:${res.fIdx}`, v = `${edge.to}:${res.tIdx}`;
+    if (u !== v) cUnite(u, v);
+  });
+  const gndList = state.nodes.filter(n => n.type === 'ground' && !state.detachedNodeIds.has(n.id));
+  for (let i = 1; i < gndList.length; i++) {
+    cUnite(`${gndList[0].id}:0`, `${gndList[i].id}:0`);
+  }
+  state.nodes.forEach(n => {
+    if (state.detachedNodeIds.has(n.id)) return;
+    const st = state.simStates[n.id] || {};
+    if (n.type === 'switch_knife' || n.type === 'switch') {
+      if (App.engine.isSwitchClosed ? App.engine.isSwitchClosed(n) : Boolean(st.closed)) cUnite(`${n.id}:0`, `${n.id}:1`);
+    } else if (n.type === 'thermostat') {
+      if (st.closed !== false) cUnite(`${n.id}:0`, `${n.id}:1`);
+    } else if (n.type === 'alligator_red' || n.type === 'alligator_black') {
+      cUnite(`${n.id}:0`, `${n.id}:1`);
+    } else if (n.type === 'multi_switch') {
+      cUnite(`${n.id}:0`, `${n.id}:${(st.pos ?? 0) === 1 ? 2 : 1}`);
+    } else if (n.type === 'switch_3way' || n.type === 'slide_switch') {
+      const mod = n.type === 'switch_3way' ? 3 : 4;
+      cUnite(`${n.id}:0`, `${n.id}:${((st.pos ?? 0) % mod) + 1}`);
+    } else if (n.type === 'material_probe') {
+      const mat = App.data.getMaterialById(st.materialId || n.materialId || 'iron_ruler');
+      if (mat && mat.resistance <= 0.6) cUnite(`${n.id}:0`, `${n.id}:1`);
+    }
+  });
+
+  // 逐一檢查雙腳負載：若兩端皆有接線、卻落在同一個等電位銅網（且非電源本身短路），代表被接成「同極自閉環」或「被導線直接旁路」！
+  const selfLoopLoadTypes = new Set(['bulb_tungsten', 'motor_fan', 'motor', 'led_elem', 'led', 'resistor', 'heater']);
+  const selfLoopNodeIds = new Set();
+  if (shortEdges.size === 0) {
+    state.nodes.forEach(n => {
+      if (state.detachedNodeIds.has(n.id) || !selfLoopLoadTypes.has(n.type)) return;
+      const c0 = pinConnCount[`${n.id}:0`] || 0;
+      const c1 = pinConnCount[`${n.id}:1`] || 0;
+      if (c0 > 0 && c1 > 0 && cFind(`${n.id}:0`) === cFind(`${n.id}:1`)) {
+        selfLoopNodeIds.add(n.id);
+        const def = App.data.COMPONENT_DEF[n.type];
+        items.push({
+          severity: 'warning',
+          title: `💡 ${def.label}的兩端連在同一邊囉！`,
+          desc: `這顆${def.label}的兩個接點直接透過導線連在同一個電位上（兩邊推動力一樣大），電流沒有理由流進去喔！必須一端往正極方向、另一端往負極方向接，才能形成完整迴路。`,
+          nodeId: n.id
+        });
+      }
+    });
+  }
+
+  // ----------------------------------------------------------
+  // V4.7.5 全域拓撲探針 2：電池正極 (＋) ➔ 負極 (－) 結構連通性驗證（嚴格盲測不破梗）
+  // ----------------------------------------------------------
+  let hasStructuralBatteryLoop = false;
+  if (batts.length > 0) {
+    const structAdj = new Map();
+    const sLink = (a, b) => {
+      if (!a || !b || a === b) return;
+      if (!structAdj.has(a)) structAdj.set(a, []);
+      if (!structAdj.has(b)) structAdj.set(b, []);
+      structAdj.get(a).push(b);
+      structAdj.get(b).push(a);
+    };
+    state.edges.forEach(edge => {
+      if (state.detachedEdgeIds.has(edge.id)) return;
+      if (state.detachedNodeIds.has(edge.from) || state.detachedNodeIds.has(edge.to)) return;
+      const res = App.engine.resolveEdgeAnchors(edge, nodeMap);
+      if (!res) return;
+      sLink(`${edge.from}:${res.fIdx}`, `${edge.to}:${res.tIdx}`);
+    });
+    for (let i = 1; i < gndList.length; i++) {
+      sLink(`${gndList[0].id}:0`, `${gndList[i].id}:0`);
+    }
+    state.nodes.forEach(n => {
+      if (state.detachedNodeIds.has(n.id)) return;
+      if (n.type === 'battery_aa' || n.type === 'dc') return; // 外部路徑不穿越電池自身
+      const st = state.simStates[n.id] || {};
+      if (n.type === 'switch_knife' || n.type === 'switch') {
+        if (App.engine.isSwitchClosed ? App.engine.isSwitchClosed(n) : Boolean(st.closed)) sLink(`${n.id}:0`, `${n.id}:1`);
+      } else if (n.type === 'thermostat') {
+        if (st.closed !== false) sLink(`${n.id}:0`, `${n.id}:1`);
+      } else if (n.type === 'multi_switch') {
+        sLink(`${n.id}:0`, `${n.id}:${(st.pos ?? 0) === 1 ? 2 : 1}`);
+      } else if (n.type === 'switch_3way' || n.type === 'slide_switch') {
+        const mod = n.type === 'switch_3way' ? 3 : 4;
+        sLink(`${n.id}:0`, `${n.id}:${((st.pos ?? 0) % mod) + 1}`);
+      } else if (n.type === 'material_probe') {
+        const mat = App.data.getMaterialById(st.materialId || n.materialId || 'iron_ruler');
+        if (mat && mat.resistance < 1e8) sLink(`${n.id}:0`, `${n.id}:1`);
+      } else if (n.type === 'bulb_tungsten' || n.type === 'heater') {
+        // 現場過壓燒斷視為斷路；老師隱藏燒斷在結構上視為原本完整（絕不破梗）
+        const lInfo = sim.activeLoads.get(n.id);
+        if (!(lInfo && lInfo.overvoltBurned)) sLink(`${n.id}:0`, `${n.id}:1`);
+      } else if (['motor_fan', 'motor', 'resistor', 'alligator_red', 'alligator_black', 'led_elem', 'led', 'diode', 'capacitor', 'electrolytic_cap'].includes(n.type)) {
+        sLink(`${n.id}:0`, `${n.id}:1`);
+      }
+    });
+
+    // 檢查是否至少有一顆電池的正極能經由外部元件（可串過其他電池）走回自己的負極
+    for (const b of batts) {
+      const start = `${b.id}:0`;
+      const target = `${b.id}:1`;
+      const visited = new Set([start]);
+      const q = [start];
+      while (q.length) {
+        const cur = q.shift();
+        if (cur === target) { hasStructuralBatteryLoop = true; break; }
+        for (const nx of (structAdj.get(cur) || [])) {
+          if (!visited.has(nx)) { visited.add(nx); q.push(nx); }
+        }
+        // 也允許串聯經過「其他顆」電池
+        for (const ob of batts) {
+          if (ob.id === b.id) continue;
+          if (cur === `${ob.id}:0` && !visited.has(`${ob.id}:1`)) { visited.add(`${ob.id}:1`); q.push(`${ob.id}:1`); }
+          if (cur === `${ob.id}:1` && !visited.has(`${ob.id}:0`)) { visited.add(`${ob.id}:0`); q.push(`${ob.id}:0`); }
+        }
+      }
+      if (hasStructuralBatteryLoop) break;
+    }
+  }
+
   // 檢查開關打開 / 不良導體 / LED 反接 / 通電沒電 / 偵探題線索
   if (batts.length > 0 && shortEdges.size === 0 && !sim.anyActiveLoad) {
-    const openSw = state.nodes.find(n => (n.type === 'switch_knife' || n.type === 'switch') && !state.detachedNodeIds.has(n.id) && !state.simStates[n.id]?.closed);
+    const openSw = state.nodes.find(n => (n.type === 'switch_knife' || n.type === 'switch') && !state.detachedNodeIds.has(n.id) && !(App.engine.isSwitchClosed ? App.engine.isSwitchClosed(n) : Boolean(state.simStates[n.id]?.closed)));
     const insul = state.nodes.find(n => {
       if (n.type !== 'material_probe' || state.detachedNodeIds.has(n.id)) return false;
       const mat = App.data.getMaterialById(state.simStates[n.id]?.materialId || n.materialId);
@@ -5034,11 +5299,18 @@ function runElementaryDiagnostics() {
           });
         }
       }
-    } else if (state.isSimulating && totalHiddenFaults > 0) {
+    } else if (hasStructuralBatteryLoop && state.isSimulating && totalHiddenFaults > 0) {
       items.push({
         severity: 'info',
         title: '🕵️ 故障偵探線索：外觀正常卻沒亮！',
         desc: '接線看起來都正確，但裡面可能藏著故障（電池電力不足、燈絲燒斷或電線內部銅線斷裂）。快打開「🔬 X光透視」檢查每個元件和電線，或點電線量測電壓！'
+      });
+    } else if (!hasStructuralBatteryLoop && !sim.opposingBatteries && selfLoopNodeIds.size === 0) {
+      items.push({
+        severity: 'warning',
+        title: '🟡 還沒連成完整的一圈喔！',
+        desc: '電流從電池正極（＋）出發後，還找不到路回到電池負極（－）！檢查看看左右兩邊是不是斷開沒有連起來。',
+        nodeId: batts[0] ? batts[0].id : undefined
       });
     }
   }
@@ -5048,12 +5320,15 @@ function runElementaryDiagnostics() {
   const infoCount = items.filter(i => i.severity === 'info').length;
 
   if (errorCount === 0 && warnCount === 0) {
+    const okDesc = sim.anyLoop
+      ? '這是一個完整又安全的通路，快觀察燈泡亮度和電流流動方向吧！'
+      : (state.isSimulating
+          ? '接線結構沒有短路或漏接，看看下方「💡 發現筆記」的線索繼續實驗吧！'
+          : '接線結構完整且沒有短路，按下「⚡ 啟動模擬」就能測試通電效果。');
     items.unshift({
       severity: 'ok',
       title: '🟢 電路檢查通過！接法很棒喔！',
-      desc: sim.anyLoop
-        ? '這是一個完整又安全的通路，快觀察燈泡亮度和電流流動方向吧！'
-        : '接線沒有危險短路，按下「⚡ 啟動模擬」就能測試通電效果。'
+      desc: okDesc
     });
   }
 
@@ -5078,6 +5353,8 @@ function runAdvancedDiagnostics() {
   const pinConnCount = {};
   const resolvedEdges = [];
   state.edges.forEach(edge => {
+    if (state.detachedEdgeIds && state.detachedEdgeIds.has(edge.id)) return;
+    if (state.detachedNodeIds && (state.detachedNodeIds.has(edge.from) || state.detachedNodeIds.has(edge.to))) return;
     const res = App.engine.resolveEdgeAnchors(edge, nodeMap);
     if (!res) return;
     const u = `${edge.from}:${res.fIdx}`, v = `${edge.to}:${res.tIdx}`;
@@ -5107,7 +5384,7 @@ function runAdvancedDiagnostics() {
     // 只有零電阻導通元件（開關、溫控器、鱷魚夾、順向二極體）才加入短路圖
     if (n.type === 'alligator_red' || n.type === 'alligator_black') {
       addZeroBidir(p(0), p(1));
-    } else if (n.type === 'switch' && st.closed) {
+    } else if ((n.type === 'switch' || n.type === 'switch_knife') && (App.engine.isSwitchClosed ? App.engine.isSwitchClosed(n) : Boolean(st.closed))) {
       addZeroBidir(p(0), p(1));
     } else if (n.type === 'thermostat' && st.closed !== false) {
       addZeroBidir(p(0), p(1));
@@ -5177,6 +5454,7 @@ function runAdvancedDiagnostics() {
   }
 
   state.nodes.forEach(n => {
+    if (state.detachedNodeIds && state.detachedNodeIds.has(n.id)) return;
     if (n.type === 'node' || n.type === 'ground') return;
     const def = App.data.COMPONENT_DEF[n.type];
     if (!def || !def.anchors) return;
@@ -5257,7 +5535,7 @@ function runAdvancedDiagnostics() {
     items.push({
       severity: 'warning',
       title: '🟠 LED 缺少限流電阻',
-      desc: '畫布中有 LED 指示燈但未配置限流電阻。實務接線時必須串聯電阻（如 1kΩ），否則過大電流會燒毀 LED。',
+      desc: '畫布中有 LED 指示燈但未配置限流電阻。實務接線時必須串聯限流電阻，否則過大電流會燒毀 LED。',
       nodeId: leds[0].id
     });
   }
@@ -5300,7 +5578,7 @@ function runAdvancedDiagnostics() {
 }
 
   function runOfflineDiagnostics() {
-  if (state.gradeMode === 'elementary' || App.engine.hasElementaryParts(state.nodes)) {
+  if (App.engine.shouldUseDCSolver ? App.engine.shouldUseDCSolver() : (state.gradeMode === 'elementary' || App.engine.hasElementaryParts(state.nodes))) {
     return runElementaryDiagnostics();
   }
   return runAdvancedDiagnostics();
@@ -6229,6 +6507,7 @@ App.engine.runOfflineDiagnostics = runOfflineDiagnostics;
   const touchPts = new Map();
   let pinchState = null;
   let pinchCooldownUntil = 0;
+  let locateTarget3D = null; // { nodeId, until }
 
   function init3D() {
     canvas = document.getElementById('canvas-3d');
@@ -6843,6 +7122,31 @@ App.engine.runOfflineDiagnostics = runOfflineDiagnostics;
     });
 
     drawWiresAndBalls3D(nodeMap, maskActive);
+
+    // V4.7.5 小醫生 3D 定位脈衝光環
+    if (locateTarget3D && performance.now() < locateTarget3D.until) {
+      const targetNode = nodeMap[locateTarget3D.nodeId];
+      if (targetNode) {
+        const remain = (locateTarget3D.until - performance.now()) / 1850;
+        const pulse = (1 - remain) * 2 % 1;
+        const p = project(targetNode.x, targetNode.y, 18);
+        const r = (24 + pulse * 44) * p.scale;
+        ctx.save();
+        ctx.strokeStyle = `rgba(56, 189, 248, ${(1 - pulse) * 0.95})`;
+        ctx.lineWidth = Math.max(2, 4.5 * p.scale);
+        ctx.beginPath();
+        ctx.arc(p.sx, p.sy, r, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.strokeStyle = 'rgba(250, 204, 21, 0.9)';
+        ctx.lineWidth = Math.max(1.5, 2.5 * p.scale);
+        ctx.beginPath();
+        ctx.arc(p.sx, p.sy, 22 * p.scale, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+    } else if (locateTarget3D) {
+      locateTarget3D = null;
+    }
   }
 
   function distToSegment2D(px, py, ax, ay, bx, by) {
@@ -7047,11 +7351,32 @@ App.engine.runOfflineDiagnostics = runOfflineDiagnostics;
     return cam.autoSpin;
   }
 
+  function setAutoSpin(enabled) {
+    cam.autoSpin = Boolean(enabled);
+    const b = document.getElementById('btn-cam-spin');
+    if (b) b.className = cam.autoSpin ? 'cam-btn active' : 'cam-btn';
+  }
+
+  function focusNode3D(nodeId) {
+    const node = state.nodes.find(n => n.id === nodeId);
+    if (!node) return;
+    cam.cx = node.x;
+    cam.cy = node.y;
+    cam.dist = Math.min(cam.dist, 560);
+    clampCameraCenter();
+    locateTarget3D = { nodeId, until: performance.now() + 1850 };
+    syncZoomBadge3D();
+    render3DFrame();
+  }
+
   Object.assign(App.render, {
     init3D,
     set3DMode,
     setCameraPreset,
     toggleAutoSpin,
+    setAutoSpin,
+    focusNode3D,
+    centerCameraOnCircuit,
     render3DFrame,
     zoom3D,
     reset3DZoom,
@@ -7111,7 +7436,7 @@ App.engine.runOfflineDiagnostics = runOfflineDiagnostics;
       state.edges.forEach(ed => {
         if (ed.from === node.id || ed.to === node.id) {
           const m = state.simResult.wireMetrics.get(ed.id);
-          if (m && m.current > 0.005) {
+          if (m && m.current >= 0.001) {
             hasCurrent = true;
             maxCurr = Math.max(maxCurr, m.current);
           }
@@ -7916,9 +8241,10 @@ App.engine.runOfflineDiagnostics = runOfflineDiagnostics;
     const curVal = metrics ? metrics.current : 0;
     const voltVal = metrics ? metrics.voltage : 0;
     if (activeInfo) {
+      const curStr = curVal < 0.01 ? `${(curVal * 1000).toFixed(1)} mA` : `${curVal.toFixed(2)} A (${Math.round(curVal * 1000)} mA)`;
       return activeInfo.weakTrickle
-        ? { badge: `〰️ 極微弱電流 (${curVal.toFixed(2)} A)`, col: '#d97706', text: `銅線完好無缺，有極微弱電流通過（電位約 ${voltVal.toFixed(2)}V），但電力太弱不足以點亮燈泡。` }
-        : { badge: `⚡ 銅線暢通 (${curVal.toFixed(2)} A)`, col: '#10b981', text: `內部銅線連續完整，正穩定傳送 ${curVal.toFixed(2)} A 電流（相對負極電位 ${voltVal.toFixed(2)}V）！` };
+        ? { badge: `〰️ 極微弱電流 (${curStr})`, col: '#d97706', text: `銅線完好無缺，有極微弱電流通過（約 ${curStr}、電位 ${voltVal.toFixed(2)}V），但電力太弱不足以點亮燈泡。` }
+        : { badge: `⚡ 銅線暢通 (${curVal.toFixed(2)} A)`, col: '#10b981', text: `內部銅線連續完整，正穩定傳送 ${curStr} 電流（相對負極電位 ${voltVal.toFixed(2)}V）！` };
     }
     return { badge: `⏸️ 銅線完整（無電流）`, col: '#64748b', text: `這條電線裡面的銅線沒有斷喔（目前電位 ${voltVal.toFixed(2)}V），沒亮的原因可能在別處！` };
   }
@@ -7980,9 +8306,7 @@ App.engine.runOfflineDiagnostics = runOfflineDiagnostics;
   const state = App.state;
 
   function useElementarySolver() {
-    const hasAcOnly = state.nodes.some(n => ['ac', 'transformer', 'bridge_rectifier', 'reg_7815', 'reg_7915', 'xc_2310', 'electrolytic_cap'].includes(n.type));
-    if (hasAcOnly) return false;
-    return state.gradeMode === 'elementary' || state.profile === 'middle' || App.engine.hasElementaryParts(state.nodes);
+    return App.engine.shouldUseDCSolver ? App.engine.shouldUseDCSolver() : true;
   }
 
   function updateViewportTransform() {
@@ -8017,6 +8341,7 @@ App.engine.runOfflineDiagnostics = runOfflineDiagnostics;
     // 1. 渲染導線層（含 2.5D 懸空陰影與快拆虛線）
     let shadowsHtml = '';
     let edgesHtml = '';
+    const connectedPinColor = new Map();
     const is25d = state.view25d;
 
     state.edges.forEach(edge => {
@@ -8062,6 +8387,12 @@ App.engine.runOfflineDiagnostics = runOfflineDiagnostics;
         shadowsHtml += `<path d="${dShadow}" stroke="#020617" stroke-width="${width + 2}" opacity="0.42" fill="none" stroke-linecap="round" pointer-events="none" />`;
       }
 
+      if (!isDetached) {
+        const jointCol = isShort ? '#dc2626' : (activeInfo ? stroke : '#1e293b');
+        connectedPinColor.set(`${edge.from}:${res.fIdx}`, jointCol);
+        connectedPinColor.set(`${edge.to}:${res.tIdx}`, jointCol);
+      }
+
       const isInspected = state.isSimulating && state.inspectedEdgeId === edge.id;
       const isEditSelEdge = !state.isSimulating && state.selectedEdgeId === edge.id;
       const canShowTeacherFault = Boolean(state.flags && state.flags.showFaultEditor);
@@ -8103,7 +8434,7 @@ App.engine.runOfflineDiagnostics = runOfflineDiagnostics;
       if (sn) {
         const anchors = App.engine.getAbsAnchors(sn);
         const p1 = anchors[state.connectingFrom.anchorIndex] || { x: sn.x, y: sn.y };
-        const snapTarget = App.engine.findNearestAnchor(state.livePos, 28, state.connectingFrom.nodeId);
+        const snapTarget = App.engine.findNearestAnchor(state.livePos, 36, state.connectingFrom);
         const endPt = snapTarget ? { x: snapTarget.x, y: snapTarget.y } : state.livePos;
         const d = App.engine.buildPathD([p1, ...state.waypoints, endPt], state.lineMode);
         App.dom.layerPreview.innerHTML = `
@@ -8133,7 +8464,7 @@ App.engine.runOfflineDiagnostics = runOfflineDiagnostics;
       const isSel = !state.isSimulating && state.selectedIds.has(node.id);
       const isDetached = state.detachedNodeIds.has(node.id);
       const isVertical = node.rotation === 90 || node.rotation === 270;
-      const labelY = ((isVertical ? def.width : def.height) / 2) + 16;
+      const labelY = ((isVertical ? def.width : def.height) / 2) + 25;
 
       const loadInfo = (state.isSimulating && !maskActive && !isDetached) ? (state.simResult.activeLoads.get(node.id) || {}) : {};
       const rawSimState = state.isSimulating ? Object.assign({}, state.simStates[node.id] || {}, loadInfo) : (node.materialId ? { materialId: node.materialId } : null);
@@ -8147,14 +8478,24 @@ App.engine.runOfflineDiagnostics = runOfflineDiagnostics;
       );
       const isEmiNode = !maskActive && state.isSimulating && state.showEmiLayer && state.simResult.emiNodes.has(node.id);
 
+      let jointsHtml = '';
+      if (node.type !== 'node' && def.anchors) {
+        def.anchors.forEach((a, i) => {
+          const jCol = connectedPinColor.get(`${node.id}:${i}`);
+          if (jCol) {
+            jointsHtml += `<circle cx="${a.x}" cy="${a.y}" r="3.6" fill="${jCol}" stroke="#ffffff" stroke-width="1.2" pointer-events="none" />`;
+          }
+        });
+      }
+
       let anchorsHtml = '';
       if (!state.isSimulating && state.mode === 'connect' && def.anchors) {
         def.anchors.forEach((a, i) => {
           const isStart = state.connectingFrom && state.connectingFrom.nodeId === node.id && state.connectingFrom.anchorIndex === i;
           anchorsHtml += `
             <g class="anchor-hit" style="cursor:crosshair" data-node-id="${node.id}" data-anchor-idx="${i}">
-              <circle cx="${a.x}" cy="${a.y}" r="18" fill="transparent" />
-              <circle cx="${a.x}" cy="${a.y}" r="${isStart ? 8.5 : 6}" fill="${isStart ? '#f59e0b' : '#3b82f6'}" stroke="white" stroke-width="1.8" pointer-events="none" />
+              <circle cx="${a.x}" cy="${a.y}" r="22" fill="transparent" />
+              <circle cx="${a.x}" cy="${a.y}" r="${isStart ? 8.5 : 6.2}" fill="${isStart ? '#f59e0b' : '#3b82f6'}" stroke="white" stroke-width="1.8" pointer-events="none" />
             </g>`;
         });
       }
@@ -8183,8 +8524,10 @@ App.engine.runOfflineDiagnostics = runOfflineDiagnostics;
           if (simState.overheat) {
             badgesHtml += `<g transform="translate(0, -34)" pointer-events="none"><rect x="-32" y="-10" width="64" height="17" rx="8" fill="#dc2626" /><text x="0" y="2" text-anchor="middle" font-size="9.5" fill="white" font-weight="bold">🔥 短路發燙</text></g>`;
           } else if (state.simElapsedMin > 0 && typeof simState.emf === 'number' && !simState.hiddenDead) {
-            const bCol = (simState.soc ?? 1) <= 0.12 ? '#b45309' : '#0f766e';
-            badgesHtml += `<g transform="translate(0, -34)" pointer-events="none"><rect x="-36" y="-10" width="72" height="17" rx="8" fill="${bCol}" /><text x="0" y="2" text-anchor="middle" font-size="9.5" fill="white" font-weight="bold">🔋 ${simState.emf.toFixed(2)}V</text></g>`;
+            const isExhausted = (simState.soc ?? 1) <= 0.002 || simState.emf < 0.02;
+            const bCol = isExhausted ? '#475569' : ((simState.soc ?? 1) <= 0.12 ? '#b45309' : '#0f766e');
+            const bTxt = isExhausted ? '🪫 0.00V 耗盡' : `🔋 ${simState.emf.toFixed(2)}V`;
+            badgesHtml += `<g transform="translate(0, -34)" pointer-events="none"><rect x="-38" y="-10" width="76" height="17" rx="8" fill="${bCol}" /><text x="0" y="2" text-anchor="middle" font-size="9.5" fill="white" font-weight="bold">${bTxt}</text></g>`;
           }
         }
         if (node.type === 'motor_fan' && simState.running) {
@@ -8209,7 +8552,6 @@ App.engine.runOfflineDiagnostics = runOfflineDiagnostics;
       }
 
       const shadowAttr = is25d ? 'filter="url(#desk-25d-shadow)"' : (isSel ? 'filter="url(#node-shadow)"' : '');
-      const cardBgOpacity = is25d && state.visualStyle === 'realistic' ? 0 : 0.85;
       const strokeCol = is25d ? '#e2e8f0' : '#1e293b';
 
       nodesHtml += `
@@ -8217,8 +8559,9 @@ App.engine.runOfflineDiagnostics = runOfflineDiagnostics;
           <g transform="rotate(${node.rotation || 0})" style="cursor:pointer;color:${strokeCol};">
             ${isSel ? `<rect x="${-(def.width / 2 + 10)}" y="${-(def.height / 2 + 10)}" width="${def.width + 20}" height="${def.height + 20}" fill="none" stroke="#3b82f6" stroke-width="2" stroke-dasharray="4 4" rx="8" />` : ''}
             ${isInteractive ? `<rect x="${-(def.width / 2 + 6)}" y="${-(def.height / 2 + 6)}" width="${def.width + 12}" height="${def.height + 12}" fill="none" stroke="${state.detachMode ? '#ef4444' : '#f59e0b'}" stroke-width="1.6" stroke-dasharray="3 3" rx="8" opacity="0.8" />` : ''}
-            <rect x="${-(def.width / 2 - 4)}" y="${-(def.height / 2 - 4)}" width="${def.width - 8}" height="${def.height - 8}" fill="white" opacity="${cardBgOpacity}" rx="8" />
+            <rect x="${-(def.width / 2 - 4)}" y="${-(def.height / 2 - 4)}" width="${def.width - 8}" height="${def.height - 8}" fill="transparent" rx="8" />
             <g ${shadowAttr}>${def.render(simState, node.id)}</g>
+            ${jointsHtml}
             ${anchorsHtml}
           </g>
           ${(!state.isSimulating && node.type !== 'node' && isSel) ? `<text x="0" y="${labelY}" text-anchor="middle" font-size="11.5" fill="${is25d ? '#e2e8f0' : '#475569'}" font-weight="bold" pointer-events="none">${def.label}</text>` : ''}
@@ -8394,11 +8737,11 @@ App.engine.runOfflineDiagnostics = runOfflineDiagnostics;
             const dtMin = (state._dcAccumMs / 1000) * state.simTimeRate;
             state._dcAccumMs = 0;
             const prevLevels = state.simResult && state.simResult.activeLoads
-              ? [...state.simResult.activeLoads.entries()].map(([k, v]) => `${k}:${v.level || 0}:${v.running ? 1 : 0}:${v.lit ? 1 : 0}`).join(',')
+              ? [...state.simResult.activeLoads.entries()].map(([k, v]) => `${k}:${v.level || 0}:${v.running ? 1 : 0}:${v.lit ? 1 : 0}:${typeof v.emf === 'number' ? v.emf.toFixed(1) : ''}:${v.soc <= 0.002 ? 'E' : ''}`).join(',')
               : '';
             state.simResult = App.engine.advanceBatteryDischarge(dtMin);
             const nextLevels = state.simResult && state.simResult.activeLoads
-              ? [...state.simResult.activeLoads.entries()].map(([k, v]) => `${k}:${v.level || 0}:${v.running ? 1 : 0}:${v.lit ? 1 : 0}`).join(',')
+              ? [...state.simResult.activeLoads.entries()].map(([k, v]) => `${k}:${v.level || 0}:${v.running ? 1 : 0}:${v.lit ? 1 : 0}:${typeof v.emf === 'number' ? v.emf.toFixed(1) : ''}:${v.soc <= 0.002 ? 'E' : ''}`).join(',')
               : '';
             if (prevLevels !== nextLevels && !state.view3d) {
               renderAll();
@@ -8448,6 +8791,9 @@ App.engine.runOfflineDiagnostics = runOfflineDiagnostics;
       if (App.runtime.edgePhases) App.runtime.edgePhases.clear();
       if (App.runtime.motorKinematics) App.runtime.motorKinematics.clear();
       state.simPaused = false;
+      const pauseBtn = document.getElementById('btn-sim-pause');
+      if (pauseBtn) pauseBtn.textContent = '⏸️ 暫停';
+      if (App.render.setAutoSpin) App.render.setAutoSpin(false);
       state.xrayMode = false;
       if (App.render.closeXray) App.render.closeXray();
       state.detachMode = false;
@@ -8471,6 +8817,9 @@ App.engine.runOfflineDiagnostics = runOfflineDiagnostics;
       state.detachedNodeIds.clear();
       state.detachedEdgeIds.clear();
       if (App.runtime.motorKinematics) App.runtime.motorKinematics.clear();
+      if (App.render.setAutoSpin) App.render.setAutoSpin(false);
+      const pauseBtn2 = document.getElementById('btn-sim-pause');
+      if (pauseBtn2) pauseBtn2.textContent = '⏸️ 暫停';
       App.render.set3DMode(false);
       App.render.set25DMode(false);
       renderAll();
@@ -8587,6 +8936,10 @@ App.engine.runOfflineDiagnostics = runOfflineDiagnostics;
   function locateNodeOnCanvas(nodeId) {
     const node = state.nodes.find(n => n.id === nodeId);
     if (!node) return;
+    if (state.view3d && App.render.focusNode3D) {
+      App.render.focusNode3D(nodeId);
+      return;
+    }
     const w = window.innerWidth - (state.diagOpen ? 350 : 0);
     const h = window.innerHeight;
     state.zoom = Math.max(state.zoom, 1);
@@ -8636,6 +8989,7 @@ App.engine.runOfflineDiagnostics = runOfflineDiagnostics;
 
   function bindCanvasInteractions() {
     let pinch2DCooldownUntil = 0;
+    let wireDragStart = null; // 僅在連線模式使用：{ pid, clientX, clientY, dragged }
 
     // V4.7.4 全域防止 iPadOS / iOS WebKit 原生雙指網頁縮放與雙擊爆框
     ['gesturestart', 'gesturechange', 'gestureend'].forEach(evtName => {
@@ -8658,6 +9012,13 @@ App.engine.runOfflineDiagnostics = runOfflineDiagnostics;
       window.visualViewport.addEventListener('scroll', syncViewport);
     }
 
+    function hasDuplicateEdge(n1, a1, n2, a2) {
+      return state.edges.some(ed =>
+        (ed.from === n1 && ed.fromAnchor === a1 && ed.to === n2 && ed.toAnchor === a2) ||
+        (ed.from === n2 && ed.fromAnchor === a2 && ed.to === n1 && ed.toAnchor === a1)
+      );
+    }
+
     // ============================================================
     App.dom.svgEl.addEventListener('pointerdown', (e) => {
       App.ui.closeAllMenus();
@@ -8665,7 +9026,7 @@ App.engine.runOfflineDiagnostics = runOfflineDiagnostics;
       App.runtime.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
 
       if (App.runtime.pointers.size === 2) {
-        App.runtime.isPanning = false; App.runtime.draggingNodes = null; App.runtime.boxSelectRect = null;
+        App.runtime.isPanning = false; App.runtime.draggingNodes = null; App.runtime.boxSelectRect = null; wireDragStart = null;
         const [p1, p2] = [...App.runtime.pointers.values()];
         App.runtime.pinchStart = {
           dist: Math.hypot(p2.x - p1.x, p2.y - p1.y) || 1,
@@ -8684,21 +9045,26 @@ App.engine.runOfflineDiagnostics = runOfflineDiagnostics;
         if (!state.connectingFrom) {
           state.connectingFrom = { nodeId, anchorIndex };
           state.waypoints = [];
-          state.livePos = App.engine.clientToWorld(e.clientX, e.clientY);
+          state.livePos = App.engine.clientToWorld(e.clientX, e.clientY, false);
+          wireDragStart = { pid: e.pointerId, clientX: e.clientX, clientY: e.clientY, dragged: false };
         } else if (state.connectingFrom.nodeId === nodeId && state.connectingFrom.anchorIndex === anchorIndex) {
-          state.connectingFrom = null; state.waypoints = []; state.livePos = null;
+          state.connectingFrom = null; state.waypoints = []; state.livePos = null; wireDragStart = null;
         } else {
-          state.edges.push({
-            id: `edge_${Date.now()}`,
-            from: state.connectingFrom.nodeId,
-            fromAnchor: state.connectingFrom.anchorIndex,
-            to: nodeId,
-            toAnchor: anchorIndex,
-            waypoints: [...state.waypoints],
-            lineMode: state.lineMode
-          });
-          state.connectingFrom = null; state.waypoints = []; state.livePos = null;
-          App.engine.pushHistory();
+          if (hasDuplicateEdge(state.connectingFrom.nodeId, state.connectingFrom.anchorIndex, nodeId, anchorIndex)) {
+            App.engine.showToast('⚠️ 這兩個接點之間已經連過電線囉！', true);
+          } else {
+            state.edges.push({
+              id: `edge_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
+              from: state.connectingFrom.nodeId,
+              fromAnchor: state.connectingFrom.anchorIndex,
+              to: nodeId,
+              toAnchor: anchorIndex,
+              waypoints: [...state.waypoints],
+              lineMode: state.lineMode
+            });
+            App.engine.pushHistory();
+          }
+          state.connectingFrom = null; state.waypoints = []; state.livePos = null; wireDragStart = null;
         }
         App.render.renderAll();
         return;
@@ -8760,24 +9126,41 @@ App.engine.runOfflineDiagnostics = runOfflineDiagnostics;
         return;
       }
 
-      if (!state.isSimulating && state.mode === 'connect' && state.connectingFrom) {
+      if (!state.isSimulating && state.mode === 'connect') {
         const rawPt = App.engine.clientToWorld(e.clientX, e.clientY, false);
-        const snap = App.engine.findNearestAnchor(rawPt, 28, state.connectingFrom.nodeId);
-        if (snap) {
-          state.edges.push({
-            id: `edge_${Date.now()}`,
-            from: state.connectingFrom.nodeId,
-            fromAnchor: state.connectingFrom.anchorIndex,
-            to: snap.nodeId,
-            toAnchor: snap.anchorIndex,
-            waypoints: [...state.waypoints],
-            lineMode: state.lineMode
-          });
-          state.connectingFrom = null; state.waypoints = []; state.livePos = null;
-          App.engine.pushHistory(); App.render.renderAll(); return;
+        if (state.connectingFrom) {
+          const snap = App.engine.findNearestAnchor(rawPt, 36, state.connectingFrom);
+          if (snap) {
+            if (hasDuplicateEdge(state.connectingFrom.nodeId, state.connectingFrom.anchorIndex, snap.nodeId, snap.anchorIndex)) {
+              App.engine.showToast('⚠️ 這兩個接點之間已經連過電線囉！', true);
+            } else {
+              state.edges.push({
+                id: `edge_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
+                from: state.connectingFrom.nodeId,
+                fromAnchor: state.connectingFrom.anchorIndex,
+                to: snap.nodeId,
+                toAnchor: snap.anchorIndex,
+                waypoints: [...state.waypoints],
+                lineMode: state.lineMode
+              });
+              App.engine.pushHistory();
+            }
+            state.connectingFrom = null; state.waypoints = []; state.livePos = null; wireDragStart = null;
+            App.render.renderAll(); return;
+          }
+          state.waypoints.push(App.engine.clientToWorld(e.clientX, e.clientY));
+          App.render.renderAll(); return;
+        } else {
+          // 連線模式剛起手時，即使手指略偏離藍點（36px 內）也能磁吸起線並支援按住拖曳直連
+          const startSnap = App.engine.findNearestAnchor(rawPt, 36, null);
+          if (startSnap) {
+            state.connectingFrom = { nodeId: startSnap.nodeId, anchorIndex: startSnap.anchorIndex };
+            state.waypoints = [];
+            state.livePos = rawPt;
+            wireDragStart = { pid: e.pointerId, clientX: e.clientX, clientY: e.clientY, dragged: false };
+            App.render.renderAll(); return;
+          }
         }
-        state.waypoints.push(App.engine.clientToWorld(e.clientX, e.clientY));
-        App.render.renderAll(); return;
       }
 
       if (!state.isSimulating && state.mode === 'boxSelect') {
@@ -8812,8 +9195,14 @@ App.engine.runOfflineDiagnostics = runOfflineDiagnostics;
       }
 
       if (!state.isSimulating && state.mode === 'connect' && state.connectingFrom) {
-        state.livePos = App.engine.clientToWorld(e.clientX, e.clientY);
+        if (wireDragStart && e.pointerId === wireDragStart.pid && !wireDragStart.dragged) {
+          if (Math.hypot(e.clientX - wireDragStart.clientX, e.clientY - wireDragStart.clientY) > 14) {
+            wireDragStart.dragged = true;
+          }
+        }
+        state.livePos = App.engine.clientToWorld(e.clientX, e.clientY, false);
         App.render.renderAll();
+        if (wireDragStart && e.pointerId === wireDragStart.pid) return;
       }
       if (App.runtime.isPanning) {
         state.pan.x = e.clientX - App.runtime.panOrigin.x;
@@ -8869,6 +9258,32 @@ App.engine.runOfflineDiagnostics = runOfflineDiagnostics;
       if (App.runtime.draggingNodes) {
         if (App.runtime.draggingNodes.moved) App.engine.pushHistory();
         App.runtime.draggingNodes = null;
+      }
+      if (wireDragStart && e.pointerId === wireDragStart.pid) {
+        const wasDragged = wireDragStart.dragged;
+        wireDragStart = null;
+        if (wasDragged && !state.isSimulating && state.mode === 'connect' && state.connectingFrom) {
+          const rawPt = App.engine.clientToWorld(e.clientX, e.clientY, false);
+          const snap = App.engine.findNearestAnchor(rawPt, 36, state.connectingFrom);
+          if (snap) {
+            if (hasDuplicateEdge(state.connectingFrom.nodeId, state.connectingFrom.anchorIndex, snap.nodeId, snap.anchorIndex)) {
+              App.engine.showToast('⚠️ 這兩個接點之間已經連過電線囉！', true);
+            } else {
+              state.edges.push({
+                id: `edge_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
+                from: state.connectingFrom.nodeId,
+                fromAnchor: state.connectingFrom.anchorIndex,
+                to: snap.nodeId,
+                toAnchor: snap.anchorIndex,
+                waypoints: [...state.waypoints],
+                lineMode: state.lineMode
+              });
+              App.engine.pushHistory();
+            }
+            state.connectingFrom = null; state.waypoints = []; state.livePos = null;
+            App.render.renderAll();
+          }
+        }
       }
       if (App.runtime.isPanning) {
         App.runtime.isPanning = false;
@@ -9598,7 +10013,7 @@ function updateSimTimeUI() {
   if (!grp) return;
   const allowTime = !state.flags || state.flags.showTimeControls !== false;
   const hasBatt = state.nodes.some(n => (n.type === 'battery_aa' || n.type === 'dc') && !state.detachedNodeIds.has(n.id));
-  const isElem = state.gradeMode === 'elementary' || state.profile === 'middle' || App.engine.hasElementaryParts(state.nodes);
+  const isElem = App.engine.shouldUseDCSolver ? App.engine.shouldUseDCSolver() : (state.gradeMode === 'elementary' || state.profile === 'middle' || App.engine.hasElementaryParts(state.nodes));
   grp.classList.toggle('hidden', !(state.isSimulating && allowTime && isElem && hasBatt));
   if (!state.isSimulating || !allowTime || !isElem || !hasBatt) return;
 
@@ -9627,7 +10042,6 @@ function updateSimTimeUI() {
 }
 
 function updateToolbarUI() {
-  const eg = document.getElementById('empty-guide'); if (eg) eg.classList.toggle('hidden', true);
   document.getElementById('btn-undo').disabled = state.historyIndex <= 0;
   document.getElementById('btn-redo').disabled = state.historyIndex >= state.history.length - 1;
 
@@ -9648,6 +10062,7 @@ function updateToolbarUI() {
   const matPicker = document.getElementById('sel-material-picker');
   const faultBtn = document.getElementById('btn-toggle-fault');
   const rotBtn = document.getElementById('btn-rotate-sel');
+  const dupBtn = document.getElementById('btn-dup-sel');
 
   if (!state.isSimulating && state.mode === 'select' && (state.selectedIds.size > 0 || state.selectedEdgeId)) {
     selBar.classList.remove('hidden');
@@ -9660,6 +10075,7 @@ function updateToolbarUI() {
         document.getElementById('selection-count').textContent = '已選取 1 條電線';
         if (matPicker) matPicker.classList.add('hidden');
         if (rotBtn) rotBtn.classList.add('hidden');
+        if (dupBtn) dupBtn.classList.add('hidden');
         const allowFault = (!state.flags || state.flags.showFaultEditor !== false);
         if (faultBtn) {
           if (!allowFault) {
@@ -9675,6 +10091,7 @@ function updateToolbarUI() {
     } else {
       document.getElementById('selection-count').textContent = `已選取 ${state.selectedIds.size} 個元件`;
       if (rotBtn) rotBtn.classList.remove('hidden');
+      if (dupBtn) dupBtn.classList.remove('hidden');
       const onlyId = state.selectedIds.size === 1 ? [...state.selectedIds][0] : null;
       const selNode = onlyId ? state.nodes.find(n => n.id === onlyId) : null;
       if (matPicker) {
@@ -9720,7 +10137,6 @@ function updateToolbarUI() {
 
   const isElem = state.gradeMode === 'elementary';
   const advPhase = document.getElementById('adv-phase-group');
-  const elemTilt = document.getElementById('elem-tilt-group');
   const emiBtn = document.getElementById('btn-sim-emi');
   const detachBtn = document.getElementById('btn-sim-detach');
   const predictBtn = document.getElementById('btn-sim-predict');
@@ -9796,14 +10212,19 @@ function updateToolbarUI() {
 // ============================================================
 function renderCompMenu() {
   const container = document.getElementById('menu-comp');
-  let html = '';
+  const expandAll = state.gradeMode === 'elementary' && state.profile !== 'middle';
+  let html = `
+    <div class="comp-menu-head">
+      <div class="comp-menu-title"><span>🧩 元件庫</span><span class="comp-menu-tip">可連續點選</span></div>
+      <button id="btn-close-comp-menu" class="comp-menu-close" title="關閉元件庫">✖</button>
+    </div>`;
   App.data.CATEGORIES.forEach(cat => {
-    const isOpen = state.openCategory === cat.id;
+    const isOpen = expandAll || state.openCategory === cat.id;
     html += `
       <div class="cat-box">
         <button data-cat="${cat.id}" class="cat-header">
           <span>${cat.title}</span>
-          <span style="font-size:11px;color:#94a3b8;">${isOpen ? '▼' : '▶'}</span>
+          ${expandAll ? '' : `<span style="font-size:11px;color:#94a3b8;">${isOpen ? '▼' : '▶'}</span>`}
         </button>
         ${isOpen ? `
           <div class="cat-grid">
@@ -9822,13 +10243,22 @@ function renderCompMenu() {
   });
   container.innerHTML = html;
 
-  container.querySelectorAll('.cat-header').forEach(btn => {
-    btn.addEventListener('click', (e) => {
+  const closeBtn = document.getElementById('btn-close-comp-menu');
+  if (closeBtn) {
+    closeBtn.addEventListener('click', (e) => {
       e.stopPropagation();
-      state.openCategory = state.openCategory === btn.dataset.cat ? null : btn.dataset.cat;
-      renderCompMenu();
+      container.classList.add('hidden');
     });
-  });
+  }
+  if (!expandAll) {
+    container.querySelectorAll('.cat-header').forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        state.openCategory = state.openCategory === btn.dataset.cat ? null : btn.dataset.cat;
+        renderCompMenu();
+      });
+    });
+  }
   container.querySelectorAll('.comp-card').forEach(btn => {
     btn.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -9837,18 +10267,108 @@ function renderCompMenu() {
   });
 }
 
+let nodeUidSeq = 1;
+function genNodeId() {
+  return `node_${Date.now()}_${nodeUidSeq++}`;
+}
+
+function findFreeSpawnPos(baseX, baseY) {
+  const isOccupied = (x, y) => state.nodes.some(n => Math.hypot(n.x - x, n.y - y) < 62);
+  if (!isOccupied(baseX, baseY)) return { x: baseX, y: baseY };
+  // 依序向右／向下智慧錯開排列（每次間隔 100px，避免連續新增時重疊在同一個點上）
+  const stepX = 100, stepY = 100;
+  for (let row = 0; row < 6; row++) {
+    for (let col = 0; col < 5; col++) {
+      const cx = baseX + col * stepX;
+      const cy = baseY + row * stepY;
+      if (!isOccupied(cx, cy)) return { x: cx, y: cy };
+    }
+  }
+  // 後備螺旋錯位
+  for (let k = 1; k <= 24; k++) {
+    const cx = baseX + (k % 5) * 40;
+    const cy = baseY + Math.floor(k / 5) * 40;
+    if (!isOccupied(cx, cy)) return { x: cx, y: cy };
+  }
+  return { x: baseX + 40, y: baseY + 40 };
+}
+
 function addComponent(type) {
   if (state.isSimulating) App.render.toggleSimulation();
   const rect = App.dom.svgEl.getBoundingClientRect();
-  const cx = Math.round(((rect.width / 2 - state.pan.x) / state.zoom) / 20) * 20;
-  const cy = Math.round(((rect.height / 2 - state.pan.y) / state.zoom) / 20) * 20;
-  const id = `node_${Date.now()}`;
-  state.nodes.push({ id, type, x: cx, y: cy, rotation: 0 });
+  // 若左側元件庫正展開且螢幕寬度充足，自動將生成基準點偏移至未被面板遮擋的右側空曠畫布中央
+  const compMenu = document.getElementById('menu-comp');
+  let safeLeft = 0;
+  if (compMenu && !compMenu.classList.contains('hidden') && rect.width > 640) {
+    const mRect = compMenu.getBoundingClientRect();
+    safeLeft = Math.min(rect.width * 0.48, Math.max(0, mRect.right - rect.left + 20));
+  }
+  const screenCx = safeLeft + (rect.width - safeLeft) * 0.42;
+  const screenCy = rect.height * 0.42;
+  const baseX = Math.round(((screenCx - state.pan.x) / state.zoom) / 20) * 20;
+  const baseY = Math.round(((screenCy - state.pan.y) / state.zoom) / 20) * 20;
+  const pos = findFreeSpawnPos(baseX, baseY);
+
+  const id = genNodeId();
+  state.nodes.push({ id, type, x: pos.x, y: pos.y, rotation: 0 });
   state.selectedIds = new Set([id]);
+  state.selectedEdgeId = null;
   state.mode = 'select';
-  closeAllMenus();
+  // V4.7.6 常駐式連續點選：刻意不關閉元件庫，方便連續拿取多個元件（點空白畫布或右上角 ✖ 才關）
   App.engine.pushHistory();
   App.render.renderAll();
+  const def = App.data.COMPONENT_DEF[type];
+  App.engine.showToast(`➕ 已放置「${def ? def.label : type}」（可繼續點選其他元件）`);
+}
+
+function duplicateSelected() {
+  if (state.isSimulating || !state.selectedIds.size) return;
+  const selNodes = state.nodes.filter(n => state.selectedIds.has(n.id));
+  if (!selNodes.length) return;
+
+  // 尋找不與現有元件重疊的複製偏移量（連續按複製會自動斜向整齊排開）
+  let offX = 40, offY = 40;
+  for (let step = 1; step <= 10; step++) {
+    const tx = step * 40, ty = step * 40;
+    const clash = selNodes.some(sn =>
+      state.nodes.some(en => Math.hypot(en.x - (sn.x + tx), en.y - (sn.y + ty)) < 26)
+    );
+    if (!clash) { offX = tx; offY = ty; break; }
+  }
+
+  const idMap = new Map();
+  const newNodeIds = [];
+  selNodes.forEach(sn => {
+    const newId = genNodeId();
+    idMap.set(sn.id, newId);
+    newNodeIds.push(newId);
+    const clone = JSON.parse(JSON.stringify(sn));
+    clone.id = newId;
+    clone.x = Math.round((sn.x + offX) / 20) * 20;
+    clone.y = Math.round((sn.y + offY) / 20) * 20;
+    state.nodes.push(clone);
+  });
+
+  // 同步複製框選群組內部的導線
+  let edgeSeq = 1;
+  state.edges.forEach(ed => {
+    if (idMap.has(ed.from) && idMap.has(ed.to)) {
+      const eClone = JSON.parse(JSON.stringify(ed));
+      eClone.id = `edge_${Date.now()}_${edgeSeq++}`;
+      eClone.from = idMap.get(ed.from);
+      eClone.to = idMap.get(ed.to);
+      if (Array.isArray(eClone.waypoints)) {
+        eClone.waypoints = eClone.waypoints.map(wp => ({ x: wp.x + offX, y: wp.y + offY }));
+      }
+      state.edges.push(eClone);
+    }
+  });
+
+  state.selectedEdgeId = null;
+  state.selectedIds = new Set(newNodeIds);
+  App.engine.pushHistory();
+  App.render.renderAll();
+  App.engine.showToast(`📄 已複製 ${newNodeIds.length} 個元件`);
 }
 
 function rotateSelected() {
@@ -10037,12 +10557,6 @@ function toggleSelectedFault() {
       App.engine.showToast('💾 電路圖 JSON 已下載！');
     });
 
-    const tHd = document.getElementById('tpl-hairdryer'); if (tHd) tHd.addEventListener('click', App.data.loadHairDryerTemplate);
-    const t78 = document.getElementById('tpl-7815'); if (t78) t78.addEventListener('click', App.data.load7815Template);
-    const tDu = document.getElementById('tpl-dual'); if (tDu) tDu.addEventListener('click', App.data.loadDualTemplate);
-    const qhd = document.getElementById('quick-load-hairdryer'); if (qhd) qhd.addEventListener('click', App.data.loadHairDryerTemplate);
-    const q7815 = document.getElementById('quick-load-7815'); if (q7815) q7815.addEventListener('click', App.data.load7815Template);
-    const qDual = document.getElementById('quick-load-dual'); if (qDual) qDual.addEventListener('click', App.data.loadDualTemplate);
 
     const setMode = (m) => {
       state.mode = m; state.connectingFrom = null; state.waypoints = []; state.livePos = null;
@@ -10065,6 +10579,8 @@ function toggleSelectedFault() {
     document.getElementById('btn-redo').addEventListener('click', App.engine.redo);
     const bFault = document.getElementById('btn-toggle-fault');
     if (bFault) bFault.addEventListener('click', toggleSelectedFault);
+    const bDup = document.getElementById('btn-dup-sel');
+    if (bDup) bDup.addEventListener('click', duplicateSelected);
     document.getElementById('btn-rotate-sel').addEventListener('click', rotateSelected);
     document.getElementById('btn-delete-sel').addEventListener('click', deleteSelected);
     document.getElementById('btn-clear-sel').addEventListener('click', () => { state.selectedIds.clear(); state.selectedEdgeId = null; App.render.renderAll(); });
@@ -10131,10 +10647,6 @@ function toggleSelectedFault() {
 
 
     // V4.0 雙模式與實物/符號切換
-    const bElem = document.getElementById('btn-grade-elem');
-    const bAdv = document.getElementById('btn-grade-adv');
-    if (bElem) bElem.addEventListener('click', () => setGradeMode('elementary'));
-    if (bAdv) bAdv.addEventListener('click', () => setGradeMode('advanced'));
 
     const bReal = document.getElementById('btn-vis-real');
     const bSym = document.getElementById('btn-vis-sym');
@@ -10149,11 +10661,6 @@ function toggleSelectedFault() {
     bindClick('tpl-elem-bulb-parallel', App.data.loadElemBulbParallelTemplate);
     bindClick('tpl-elem-compare', App.data.loadElemCompareTemplate);
     bindClick('tpl-elem-batt-series', App.data.loadElemBattSeriesTemplate);
-    bindClick('quick-load-elem-basic', App.data.loadElemBasicTemplate);
-    bindClick('quick-load-elem-series', App.data.loadElemBulbSeriesTemplate);
-    bindClick('quick-load-elem-parallel', App.data.loadElemBulbParallelTemplate);
-    bindClick('quick-load-elem-cond', App.data.loadElemCondTemplate);
-    bindClick('quick-load-elem-batt-series', App.data.loadElemBattSeriesTemplate);
     bindClick('btn-launch-blank', () => {
       state.hideEmptyGuide = true;
       App.render.renderAll();
@@ -10215,6 +10722,7 @@ function toggleSelectedFault() {
     bindClick('xray-backdrop', () => App.render.closeXray && App.render.closeXray());
     bindClick('btn-sim-detach', () => {
       state.detachMode = !state.detachMode;
+      if (state.detachMode) state.xrayMode = false;
       App.render.renderAll();
       App.engine.showToast(state.detachMode ? '✂️ 快拆模式開啟：點任一元件或電線即可暫時拔除' : '✂️ 已關閉快拆模式');
     });
@@ -10245,15 +10753,35 @@ function toggleSelectedFault() {
     });
 
     window.addEventListener('keydown', (e) => {
+      const inTypingField = Boolean(e.target && e.target.closest && e.target.closest('input, textarea, select'));
       if (e.key === 'Escape') {
         if ((state.xrayNodeId || state.xrayEdgeId) && App.render.closeXray) { App.render.closeXray(); return; }
         if (state.settingsOpen && App.ui.toggleSettingsDrawer) { App.ui.toggleSettingsDrawer(false); return; }
+        if (state.diagOpen && App.ui.toggleDiagDrawer) { App.ui.toggleDiagDrawer(false); return; }
         state.connectingFrom = null; state.waypoints = []; state.livePos = null;
         closeAllMenus(); App.render.renderAll();
-      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+        return;
+      }
+      if (inTypingField) return;
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+        if (state.isSimulating) return;
         e.preventDefault(); if (e.shiftKey) App.engine.redo(); else App.engine.undo();
       } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') {
+        if (state.isSimulating) return;
         e.preventDefault(); App.engine.redo();
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'd') {
+        if (state.isSimulating || !state.selectedIds.size) return;
+        e.preventDefault(); duplicateSelected();
+      } else if (!state.isSimulating && (e.key === 'Delete' || e.key === 'Backspace')) {
+        if (state.selectedIds.size > 0 || state.selectedEdgeId) {
+          e.preventDefault();
+          deleteSelected();
+        }
+      } else if (!state.isSimulating && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 'r') {
+        if (state.selectedIds.size > 0) {
+          e.preventDefault();
+          rotateSelected();
+        }
       }
     });
   }
@@ -10562,6 +11090,7 @@ function toggleSelectedFault() {
     updateToolbarUI,
     renderCompMenu,
     addComponent,
+    duplicateSelected,
     rotateSelected,
     deleteSelected,
     closeAllMenus,

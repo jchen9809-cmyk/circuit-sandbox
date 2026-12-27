@@ -5,7 +5,7 @@
   'use strict';
 
   const App = (global.CircuitApp = {
-    version: '4.7.4',
+    version: '4.7.6',
     data: {},
     engine: {},
     render: {},
@@ -222,13 +222,15 @@ function buildPathD(points, modeType, lift25d = 0) {
   return d;
 }
 
-function findNearestAnchor(worldPt, maxDist = 28, excludeNodeId = null) {
+function findNearestAnchor(worldPt, maxDist = 36, excludeTarget = null) {
   let best = null;
   let bestD = maxDist;
+  const exIsObj = Boolean(excludeTarget && typeof excludeTarget === 'object');
   for (const n of state.nodes) {
-    if (excludeNodeId && n.id === excludeNodeId) continue;
+    if (!exIsObj && excludeTarget && n.id === excludeTarget) continue;
     const anchors = getAbsAnchors(n);
     anchors.forEach((a, idx) => {
+      if (exIsObj && n.id === excludeTarget.nodeId && idx === excludeTarget.anchorIndex) return;
       const d = Math.hypot(a.x - worldPt.x, a.y - worldPt.y);
       if (d < bestD) {
         bestD = d;

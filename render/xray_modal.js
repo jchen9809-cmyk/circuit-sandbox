@@ -44,7 +44,7 @@
       state.edges.forEach(ed => {
         if (ed.from === node.id || ed.to === node.id) {
           const m = state.simResult.wireMetrics.get(ed.id);
-          if (m && m.current > 0.005) {
+          if (m && m.current >= 0.001) {
             hasCurrent = true;
             maxCurr = Math.max(maxCurr, m.current);
           }
@@ -849,9 +849,10 @@
     const curVal = metrics ? metrics.current : 0;
     const voltVal = metrics ? metrics.voltage : 0;
     if (activeInfo) {
+      const curStr = curVal < 0.01 ? `${(curVal * 1000).toFixed(1)} mA` : `${curVal.toFixed(2)} A (${Math.round(curVal * 1000)} mA)`;
       return activeInfo.weakTrickle
-        ? { badge: `〰️ 極微弱電流 (${curVal.toFixed(2)} A)`, col: '#d97706', text: `銅線完好無缺，有極微弱電流通過（電位約 ${voltVal.toFixed(2)}V），但電力太弱不足以點亮燈泡。` }
-        : { badge: `⚡ 銅線暢通 (${curVal.toFixed(2)} A)`, col: '#10b981', text: `內部銅線連續完整，正穩定傳送 ${curVal.toFixed(2)} A 電流（相對負極電位 ${voltVal.toFixed(2)}V）！` };
+        ? { badge: `〰️ 極微弱電流 (${curStr})`, col: '#d97706', text: `銅線完好無缺，有極微弱電流通過（約 ${curStr}、電位 ${voltVal.toFixed(2)}V），但電力太弱不足以點亮燈泡。` }
+        : { badge: `⚡ 銅線暢通 (${curVal.toFixed(2)} A)`, col: '#10b981', text: `內部銅線連續完整，正穩定傳送 ${curStr} 電流（相對負極電位 ${voltVal.toFixed(2)}V）！` };
     }
     return { badge: `⏸️ 銅線完整（無電流）`, col: '#64748b', text: `這條電線裡面的銅線沒有斷喔（目前電位 ${voltVal.toFixed(2)}V），沒亮的原因可能在別處！` };
   }

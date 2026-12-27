@@ -176,7 +176,7 @@ button:disabled { opacity: 0.35; cursor: not-allowed; }
   z-index: 80;
 }
 .file-menu { width: 240px; display: flex; flex-direction: column; gap: 4px; }
-.comp-menu { width: 320px; max-height: 74vh; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
+.comp-menu { width: min(88vw, 326px); max-height: 78vh; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding-top: 6px; }
 .menu-item {
   width: 100%;
   text-align: left;
@@ -729,4 +729,55 @@ button:disabled { opacity: 0.35; cursor: not-allowed; }
 .comp-menu, .tpl-menu, .diag-list, .settings-body {
   touch-action: pan-y;
   -webkit-overflow-scrolling: touch;
+}
+
+
+/* V4.7.6 常駐式連續點選元件庫頂部列 */
+.comp-menu-head {
+  position: sticky;
+  top: -6px;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px 8px;
+  margin: -6px -2px 2px;
+  background: rgba(255, 255, 255, 0.96);
+  backdrop-filter: blur(6px);
+  border-bottom: 1px solid #e2e8f0;
+}
+.comp-menu-title {
+  font-size: 12.5px;
+  font-weight: 800;
+  color: #1e293b;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.comp-menu-tip {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #059669;
+  background: #ecfdf5;
+  padding: 2px 7px;
+  border-radius: 999px;
+}
+.comp-menu-close {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 800;
+  color: #64748b;
+  background: #f1f5f9;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.comp-menu-close:hover { background: #e2e8f0; color: #0f172a; }
+.comp-card:active {
+  transform: scale(0.94);
+  background: #eef2ff;
+  border-color: #6366f1;
 }

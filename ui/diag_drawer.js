@@ -41,6 +41,10 @@
   function locateNodeOnCanvas(nodeId) {
     const node = state.nodes.find(n => n.id === nodeId);
     if (!node) return;
+    if (state.view3d && App.render.focusNode3D) {
+      App.render.focusNode3D(nodeId);
+      return;
+    }
     const w = window.innerWidth - (state.diagOpen ? 350 : 0);
     const h = window.innerHeight;
     state.zoom = Math.max(state.zoom, 1);

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <title>互動電路實驗室 (V4.7.4)</title>
+  <title>互動電路實驗室 (V4.7.6)</title>
 
   <!-- 外觀樣式層 -->
   <link rel="stylesheet" href="styles/base.css" />
@@ -158,7 +158,7 @@
 
   <!-- 連線中浮動提示 -->
   <div id="connecting-badge" class="floating-bottom hidden">
-    <span>🔗 請點選目標接腳完成連線（靠近接腳會自動磁吸），或點空白處轉彎</span>
+    <span>🔗 拖曳到目標接腳放開，或直接點選目標接腳完成連線（點空白處可轉彎）</span>
     <button id="btn-cancel-wire">取消</button>
   </div>
 
@@ -167,6 +167,7 @@
     <span id="selection-count" style="font-size:12px;font-weight:700;color:#475569;padding:0 6px;">已選取 1 個元件</span>
     <select id="sel-material-picker" class="mat-select hidden" title="選擇導電測試材質"></select>
     <button id="btn-toggle-fault" class="btn btn-fault hidden" style="min-height:36px;padding:6px 12px;" title="老師限定：設定隱藏故障，模擬時外觀正常不破梗">🕵️ 隱藏故障：正常</button>
+    <button id="btn-dup-sel" class="btn btn-ghost" style="min-height:36px;padding:6px 12px;" title="複製選取元件 (Ctrl+D)">📄 複製</button>
     <button id="btn-rotate-sel" class="btn btn-primary" style="min-height:36px;padding:6px 12px;">🔄 旋轉 90°</button>
     <button id="btn-delete-sel" class="btn btn-danger" style="min-height:36px;padding:6px 12px;">🗑️ 刪除</button>
     <button id="btn-clear-sel" class="btn btn-ghost" style="min-height:36px;padding:6px 10px;">✖</button>

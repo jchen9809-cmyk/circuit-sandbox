@@ -18,7 +18,7 @@ function updateSimTimeUI() {
   if (!grp) return;
   const allowTime = !state.flags || state.flags.showTimeControls !== false;
   const hasBatt = state.nodes.some(n => (n.type === 'battery_aa' || n.type === 'dc') && !state.detachedNodeIds.has(n.id));
-  const isElem = state.gradeMode === 'elementary' || state.profile === 'middle' || App.engine.hasElementaryParts(state.nodes);
+  const isElem = App.engine.shouldUseDCSolver ? App.engine.shouldUseDCSolver() : (state.gradeMode === 'elementary' || state.profile === 'middle' || App.engine.hasElementaryParts(state.nodes));
   grp.classList.toggle('hidden', !(state.isSimulating && allowTime && isElem && hasBatt));
   if (!state.isSimulating || !allowTime || !isElem || !hasBatt) return;
 
@@ -47,7 +47,6 @@ function updateSimTimeUI() {
 }
 
 function updateToolbarUI() {
-  const eg = document.getElementById('empty-guide'); if (eg) eg.classList.toggle('hidden', true);
   document.getElementById('btn-undo').disabled = state.historyIndex <= 0;
   document.getElementById('btn-redo').disabled = state.historyIndex >= state.history.length - 1;
 
@@ -68,6 +67,7 @@ function updateToolbarUI() {
   const matPicker = document.getElementById('sel-material-picker');
   const faultBtn = document.getElementById('btn-toggle-fault');
   const rotBtn = document.getElementById('btn-rotate-sel');
+  const dupBtn = document.getElementById('btn-dup-sel');
 
   if (!state.isSimulating && state.mode === 'select' && (state.selectedIds.size > 0 || state.selectedEdgeId)) {
     selBar.classList.remove('hidden');
@@ -80,6 +80,7 @@ function updateToolbarUI() {
         document.getElementById('selection-count').textContent = '已選取 1 條電線';
         if (matPicker) matPicker.classList.add('hidden');
         if (rotBtn) rotBtn.classList.add('hidden');
+        if (dupBtn) dupBtn.classList.add('hidden');
         const allowFault = (!state.flags || state.flags.showFaultEditor !== false);
         if (faultBtn) {
           if (!allowFault) {
@@ -95,6 +96,7 @@ function updateToolbarUI() {
     } else {
       document.getElementById('selection-count').textContent = `已選取 ${state.selectedIds.size} 個元件`;
       if (rotBtn) rotBtn.classList.remove('hidden');
+      if (dupBtn) dupBtn.classList.remove('hidden');
       const onlyId = state.selectedIds.size === 1 ? [...state.selectedIds][0] : null;
       const selNode = onlyId ? state.nodes.find(n => n.id === onlyId) : null;
       if (matPicker) {
@@ -140,7 +142,6 @@ function updateToolbarUI() {
 
   const isElem = state.gradeMode === 'elementary';
   const advPhase = document.getElementById('adv-phase-group');
-  const elemTilt = document.getElementById('elem-tilt-group');
   const emiBtn = document.getElementById('btn-sim-emi');
   const detachBtn = document.getElementById('btn-sim-detach');
   const predictBtn = document.getElementById('btn-sim-predict');
@@ -216,14 +217,19 @@ function updateToolbarUI() {
 // ============================================================
 function renderCompMenu() {
   const container = document.getElementById('menu-comp');
-  let html = '';
+  const expandAll = state.gradeMode === 'elementary' && state.profile !== 'middle';
+  let html = `
+    <div class="comp-menu-head">
+      <div class="comp-menu-title"><span>🧩 元件庫</span><span class="comp-menu-tip">可連續點選</span></div>
+      <button id="btn-close-comp-menu" class="comp-menu-close" title="關閉元件庫">✖</button>
+    </div>`;
   App.data.CATEGORIES.forEach(cat => {
-    const isOpen = state.openCategory === cat.id;
+    const isOpen = expandAll || state.openCategory === cat.id;
     html += `
       <div class="cat-box">
         <button data-cat="${cat.id}" class="cat-header">
           <span>${cat.title}</span>
-          <span style="font-size:11px;color:#94a3b8;">${isOpen ? '▼' : '▶'}</span>
+          ${expandAll ? '' : `<span style="font-size:11px;color:#94a3b8;">${isOpen ? '▼' : '▶'}</span>`}
         </button>
         ${isOpen ? `
           <div class="cat-grid">
@@ -242,13 +248,22 @@ function renderCompMenu() {
   });
   container.innerHTML = html;
 
-  container.querySelectorAll('.cat-header').forEach(btn => {
-    btn.addEventListener('click', (e) => {
+  const closeBtn = document.getElementById('btn-close-comp-menu');
+  if (closeBtn) {
+    closeBtn.addEventListener('click', (e) => {
       e.stopPropagation();
-      state.openCategory = state.openCategory === btn.dataset.cat ? null : btn.dataset.cat;
-      renderCompMenu();
+      container.classList.add('hidden');
     });
-  });
+  }
+  if (!expandAll) {
+    container.querySelectorAll('.cat-header').forEach(btn => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        state.openCategory = state.openCategory === btn.dataset.cat ? null : btn.dataset.cat;
+        renderCompMenu();
+      });
+    });
+  }
   container.querySelectorAll('.comp-card').forEach(btn => {
     btn.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -257,18 +272,108 @@ function renderCompMenu() {
   });
 }
 
+let nodeUidSeq = 1;
+function genNodeId() {
+  return `node_${Date.now()}_${nodeUidSeq++}`;
+}
+
+function findFreeSpawnPos(baseX, baseY) {
+  const isOccupied = (x, y) => state.nodes.some(n => Math.hypot(n.x - x, n.y - y) < 62);
+  if (!isOccupied(baseX, baseY)) return { x: baseX, y: baseY };
+  // 依序向右／向下智慧錯開排列（每次間隔 100px，避免連續新增時重疊在同一個點上）
+  const stepX = 100, stepY = 100;
+  for (let row = 0; row < 6; row++) {
+    for (let col = 0; col < 5; col++) {
+      const cx = baseX + col * stepX;
+      const cy = baseY + row * stepY;
+      if (!isOccupied(cx, cy)) return { x: cx, y: cy };
+    }
+  }
+  // 後備螺旋錯位
+  for (let k = 1; k <= 24; k++) {
+    const cx = baseX + (k % 5) * 40;
+    const cy = baseY + Math.floor(k / 5) * 40;
+    if (!isOccupied(cx, cy)) return { x: cx, y: cy };
+  }
+  return { x: baseX + 40, y: baseY + 40 };
+}
+
 function addComponent(type) {
   if (state.isSimulating) App.render.toggleSimulation();
   const rect = App.dom.svgEl.getBoundingClientRect();
-  const cx = Math.round(((rect.width / 2 - state.pan.x) / state.zoom) / 20) * 20;
-  const cy = Math.round(((rect.height / 2 - state.pan.y) / state.zoom) / 20) * 20;
-  const id = `node_${Date.now()}`;
-  state.nodes.push({ id, type, x: cx, y: cy, rotation: 0 });
+  // 若左側元件庫正展開且螢幕寬度充足，自動將生成基準點偏移至未被面板遮擋的右側空曠畫布中央
+  const compMenu = document.getElementById('menu-comp');
+  let safeLeft = 0;
+  if (compMenu && !compMenu.classList.contains('hidden') && rect.width > 640) {
+    const mRect = compMenu.getBoundingClientRect();
+    safeLeft = Math.min(rect.width * 0.48, Math.max(0, mRect.right - rect.left + 20));
+  }
+  const screenCx = safeLeft + (rect.width - safeLeft) * 0.42;
+  const screenCy = rect.height * 0.42;
+  const baseX = Math.round(((screenCx - state.pan.x) / state.zoom) / 20) * 20;
+  const baseY = Math.round(((screenCy - state.pan.y) / state.zoom) / 20) * 20;
+  const pos = findFreeSpawnPos(baseX, baseY);
+
+  const id = genNodeId();
+  state.nodes.push({ id, type, x: pos.x, y: pos.y, rotation: 0 });
   state.selectedIds = new Set([id]);
+  state.selectedEdgeId = null;
   state.mode = 'select';
-  closeAllMenus();
+  // V4.7.6 常駐式連續點選：刻意不關閉元件庫，方便連續拿取多個元件（點空白畫布或右上角 ✖ 才關）
   App.engine.pushHistory();
   App.render.renderAll();
+  const def = App.data.COMPONENT_DEF[type];
+  App.engine.showToast(`➕ 已放置「${def ? def.label : type}」（可繼續點選其他元件）`);
+}
+
+function duplicateSelected() {
+  if (state.isSimulating || !state.selectedIds.size) return;
+  const selNodes = state.nodes.filter(n => state.selectedIds.has(n.id));
+  if (!selNodes.length) return;
+
+  // 尋找不與現有元件重疊的複製偏移量（連續按複製會自動斜向整齊排開）
+  let offX = 40, offY = 40;
+  for (let step = 1; step <= 10; step++) {
+    const tx = step * 40, ty = step * 40;
+    const clash = selNodes.some(sn =>
+      state.nodes.some(en => Math.hypot(en.x - (sn.x + tx), en.y - (sn.y + ty)) < 26)
+    );
+    if (!clash) { offX = tx; offY = ty; break; }
+  }
+
+  const idMap = new Map();
+  const newNodeIds = [];
+  selNodes.forEach(sn => {
+    const newId = genNodeId();
+    idMap.set(sn.id, newId);
+    newNodeIds.push(newId);
+    const clone = JSON.parse(JSON.stringify(sn));
+    clone.id = newId;
+    clone.x = Math.round((sn.x + offX) / 20) * 20;
+    clone.y = Math.round((sn.y + offY) / 20) * 20;
+    state.nodes.push(clone);
+  });
+
+  // 同步複製框選群組內部的導線
+  let edgeSeq = 1;
+  state.edges.forEach(ed => {
+    if (idMap.has(ed.from) && idMap.has(ed.to)) {
+      const eClone = JSON.parse(JSON.stringify(ed));
+      eClone.id = `edge_${Date.now()}_${edgeSeq++}`;
+      eClone.from = idMap.get(ed.from);
+      eClone.to = idMap.get(ed.to);
+      if (Array.isArray(eClone.waypoints)) {
+        eClone.waypoints = eClone.waypoints.map(wp => ({ x: wp.x + offX, y: wp.y + offY }));
+      }
+      state.edges.push(eClone);
+    }
+  });
+
+  state.selectedEdgeId = null;
+  state.selectedIds = new Set(newNodeIds);
+  App.engine.pushHistory();
+  App.render.renderAll();
+  App.engine.showToast(`📄 已複製 ${newNodeIds.length} 個元件`);
 }
 
 function rotateSelected() {
@@ -457,12 +562,6 @@ function toggleSelectedFault() {
       App.engine.showToast('💾 電路圖 JSON 已下載！');
     });
 
-    const tHd = document.getElementById('tpl-hairdryer'); if (tHd) tHd.addEventListener('click', App.data.loadHairDryerTemplate);
-    const t78 = document.getElementById('tpl-7815'); if (t78) t78.addEventListener('click', App.data.load7815Template);
-    const tDu = document.getElementById('tpl-dual'); if (tDu) tDu.addEventListener('click', App.data.loadDualTemplate);
-    const qhd = document.getElementById('quick-load-hairdryer'); if (qhd) qhd.addEventListener('click', App.data.loadHairDryerTemplate);
-    const q7815 = document.getElementById('quick-load-7815'); if (q7815) q7815.addEventListener('click', App.data.load7815Template);
-    const qDual = document.getElementById('quick-load-dual'); if (qDual) qDual.addEventListener('click', App.data.loadDualTemplate);
 
     const setMode = (m) => {
       state.mode = m; state.connectingFrom = null; state.waypoints = []; state.livePos = null;
@@ -485,6 +584,8 @@ function toggleSelectedFault() {
     document.getElementById('btn-redo').addEventListener('click', App.engine.redo);
     const bFault = document.getElementById('btn-toggle-fault');
     if (bFault) bFault.addEventListener('click', toggleSelectedFault);
+    const bDup = document.getElementById('btn-dup-sel');
+    if (bDup) bDup.addEventListener('click', duplicateSelected);
     document.getElementById('btn-rotate-sel').addEventListener('click', rotateSelected);
     document.getElementById('btn-delete-sel').addEventListener('click', deleteSelected);
     document.getElementById('btn-clear-sel').addEventListener('click', () => { state.selectedIds.clear(); state.selectedEdgeId = null; App.render.renderAll(); });
@@ -551,10 +652,6 @@ function toggleSelectedFault() {
 
 
     // V4.0 雙模式與實物/符號切換
-    const bElem = document.getElementById('btn-grade-elem');
-    const bAdv = document.getElementById('btn-grade-adv');
-    if (bElem) bElem.addEventListener('click', () => setGradeMode('elementary'));
-    if (bAdv) bAdv.addEventListener('click', () => setGradeMode('advanced'));
 
     const bReal = document.getElementById('btn-vis-real');
     const bSym = document.getElementById('btn-vis-sym');
@@ -569,11 +666,6 @@ function toggleSelectedFault() {
     bindClick('tpl-elem-bulb-parallel', App.data.loadElemBulbParallelTemplate);
     bindClick('tpl-elem-compare', App.data.loadElemCompareTemplate);
     bindClick('tpl-elem-batt-series', App.data.loadElemBattSeriesTemplate);
-    bindClick('quick-load-elem-basic', App.data.loadElemBasicTemplate);
-    bindClick('quick-load-elem-series', App.data.loadElemBulbSeriesTemplate);
-    bindClick('quick-load-elem-parallel', App.data.loadElemBulbParallelTemplate);
-    bindClick('quick-load-elem-cond', App.data.loadElemCondTemplate);
-    bindClick('quick-load-elem-batt-series', App.data.loadElemBattSeriesTemplate);
     bindClick('btn-launch-blank', () => {
       state.hideEmptyGuide = true;
       App.render.renderAll();
@@ -635,6 +727,7 @@ function toggleSelectedFault() {
     bindClick('xray-backdrop', () => App.render.closeXray && App.render.closeXray());
     bindClick('btn-sim-detach', () => {
       state.detachMode = !state.detachMode;
+      if (state.detachMode) state.xrayMode = false;
       App.render.renderAll();
       App.engine.showToast(state.detachMode ? '✂️ 快拆模式開啟：點任一元件或電線即可暫時拔除' : '✂️ 已關閉快拆模式');
     });
@@ -665,15 +758,35 @@ function toggleSelectedFault() {
     });
 
     window.addEventListener('keydown', (e) => {
+      const inTypingField = Boolean(e.target && e.target.closest && e.target.closest('input, textarea, select'));
       if (e.key === 'Escape') {
         if ((state.xrayNodeId || state.xrayEdgeId) && App.render.closeXray) { App.render.closeXray(); return; }
         if (state.settingsOpen && App.ui.toggleSettingsDrawer) { App.ui.toggleSettingsDrawer(false); return; }
+        if (state.diagOpen && App.ui.toggleDiagDrawer) { App.ui.toggleDiagDrawer(false); return; }
         state.connectingFrom = null; state.waypoints = []; state.livePos = null;
         closeAllMenus(); App.render.renderAll();
-      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+        return;
+      }
+      if (inTypingField) return;
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+        if (state.isSimulating) return;
         e.preventDefault(); if (e.shiftKey) App.engine.redo(); else App.engine.undo();
       } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') {
+        if (state.isSimulating) return;
         e.preventDefault(); App.engine.redo();
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'd') {
+        if (state.isSimulating || !state.selectedIds.size) return;
+        e.preventDefault(); duplicateSelected();
+      } else if (!state.isSimulating && (e.key === 'Delete' || e.key === 'Backspace')) {
+        if (state.selectedIds.size > 0 || state.selectedEdgeId) {
+          e.preventDefault();
+          deleteSelected();
+        }
+      } else if (!state.isSimulating && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 'r') {
+        if (state.selectedIds.size > 0) {
+          e.preventDefault();
+          rotateSelected();
+        }
       }
     });
   }
@@ -982,6 +1095,7 @@ function toggleSelectedFault() {
     updateToolbarUI,
     renderCompMenu,
     addComponent,
+    duplicateSelected,
     rotateSelected,
     deleteSelected,
     closeAllMenus,

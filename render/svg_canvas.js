@@ -7,9 +7,7 @@
   const state = App.state;
 
   function useElementarySolver() {
-    const hasAcOnly = state.nodes.some(n => ['ac', 'transformer', 'bridge_rectifier', 'reg_7815', 'reg_7915', 'xc_2310', 'electrolytic_cap'].includes(n.type));
-    if (hasAcOnly) return false;
-    return state.gradeMode === 'elementary' || state.profile === 'middle' || App.engine.hasElementaryParts(state.nodes);
+    return App.engine.shouldUseDCSolver ? App.engine.shouldUseDCSolver() : true;
   }
 
   function updateViewportTransform() {
@@ -44,6 +42,7 @@
     // 1. 渲染導線層（含 2.5D 懸空陰影與快拆虛線）
     let shadowsHtml = '';
     let edgesHtml = '';
+    const connectedPinColor = new Map();
     const is25d = state.view25d;
 
     state.edges.forEach(edge => {
@@ -89,6 +88,12 @@
         shadowsHtml += `<path d="${dShadow}" stroke="#020617" stroke-width="${width + 2}" opacity="0.42" fill="none" stroke-linecap="round" pointer-events="none" />`;
       }
 
+      if (!isDetached) {
+        const jointCol = isShort ? '#dc2626' : (activeInfo ? stroke : '#1e293b');
+        connectedPinColor.set(`${edge.from}:${res.fIdx}`, jointCol);
+        connectedPinColor.set(`${edge.to}:${res.tIdx}`, jointCol);
+      }
+
       const isInspected = state.isSimulating && state.inspectedEdgeId === edge.id;
       const isEditSelEdge = !state.isSimulating && state.selectedEdgeId === edge.id;
       const canShowTeacherFault = Boolean(state.flags && state.flags.showFaultEditor);
@@ -130,7 +135,7 @@
       if (sn) {
         const anchors = App.engine.getAbsAnchors(sn);
         const p1 = anchors[state.connectingFrom.anchorIndex] || { x: sn.x, y: sn.y };
-        const snapTarget = App.engine.findNearestAnchor(state.livePos, 28, state.connectingFrom.nodeId);
+        const snapTarget = App.engine.findNearestAnchor(state.livePos, 36, state.connectingFrom);
         const endPt = snapTarget ? { x: snapTarget.x, y: snapTarget.y } : state.livePos;
         const d = App.engine.buildPathD([p1, ...state.waypoints, endPt], state.lineMode);
         App.dom.layerPreview.innerHTML = `
@@ -160,7 +165,7 @@
       const isSel = !state.isSimulating && state.selectedIds.has(node.id);
       const isDetached = state.detachedNodeIds.has(node.id);
       const isVertical = node.rotation === 90 || node.rotation === 270;
-      const labelY = ((isVertical ? def.width : def.height) / 2) + 16;
+      const labelY = ((isVertical ? def.width : def.height) / 2) + 25;
 
       const loadInfo = (state.isSimulating && !maskActive && !isDetached) ? (state.simResult.activeLoads.get(node.id) || {}) : {};
       const rawSimState = state.isSimulating ? Object.assign({}, state.simStates[node.id] || {}, loadInfo) : (node.materialId ? { materialId: node.materialId } : null);
@@ -174,14 +179,24 @@
       );
       const isEmiNode = !maskActive && state.isSimulating && state.showEmiLayer && state.simResult.emiNodes.has(node.id);
 
+      let jointsHtml = '';
+      if (node.type !== 'node' && def.anchors) {
+        def.anchors.forEach((a, i) => {
+          const jCol = connectedPinColor.get(`${node.id}:${i}`);
+          if (jCol) {
+            jointsHtml += `<circle cx="${a.x}" cy="${a.y}" r="3.6" fill="${jCol}" stroke="#ffffff" stroke-width="1.2" pointer-events="none" />`;
+          }
+        });
+      }
+
       let anchorsHtml = '';
       if (!state.isSimulating && state.mode === 'connect' && def.anchors) {
         def.anchors.forEach((a, i) => {
           const isStart = state.connectingFrom && state.connectingFrom.nodeId === node.id && state.connectingFrom.anchorIndex === i;
           anchorsHtml += `
             <g class="anchor-hit" style="cursor:crosshair" data-node-id="${node.id}" data-anchor-idx="${i}">
-              <circle cx="${a.x}" cy="${a.y}" r="18" fill="transparent" />
-              <circle cx="${a.x}" cy="${a.y}" r="${isStart ? 8.5 : 6}" fill="${isStart ? '#f59e0b' : '#3b82f6'}" stroke="white" stroke-width="1.8" pointer-events="none" />
+              <circle cx="${a.x}" cy="${a.y}" r="22" fill="transparent" />
+              <circle cx="${a.x}" cy="${a.y}" r="${isStart ? 8.5 : 6.2}" fill="${isStart ? '#f59e0b' : '#3b82f6'}" stroke="white" stroke-width="1.8" pointer-events="none" />
             </g>`;
         });
       }
@@ -210,8 +225,10 @@
           if (simState.overheat) {
             badgesHtml += `<g transform="translate(0, -34)" pointer-events="none"><rect x="-32" y="-10" width="64" height="17" rx="8" fill="#dc2626" /><text x="0" y="2" text-anchor="middle" font-size="9.5" fill="white" font-weight="bold">🔥 短路發燙</text></g>`;
           } else if (state.simElapsedMin > 0 && typeof simState.emf === 'number' && !simState.hiddenDead) {
-            const bCol = (simState.soc ?? 1) <= 0.12 ? '#b45309' : '#0f766e';
-            badgesHtml += `<g transform="translate(0, -34)" pointer-events="none"><rect x="-36" y="-10" width="72" height="17" rx="8" fill="${bCol}" /><text x="0" y="2" text-anchor="middle" font-size="9.5" fill="white" font-weight="bold">🔋 ${simState.emf.toFixed(2)}V</text></g>`;
+            const isExhausted = (simState.soc ?? 1) <= 0.002 || simState.emf < 0.02;
+            const bCol = isExhausted ? '#475569' : ((simState.soc ?? 1) <= 0.12 ? '#b45309' : '#0f766e');
+            const bTxt = isExhausted ? '🪫 0.00V 耗盡' : `🔋 ${simState.emf.toFixed(2)}V`;
+            badgesHtml += `<g transform="translate(0, -34)" pointer-events="none"><rect x="-38" y="-10" width="76" height="17" rx="8" fill="${bCol}" /><text x="0" y="2" text-anchor="middle" font-size="9.5" fill="white" font-weight="bold">${bTxt}</text></g>`;
           }
         }
         if (node.type === 'motor_fan' && simState.running) {
@@ -236,7 +253,6 @@
       }
 
       const shadowAttr = is25d ? 'filter="url(#desk-25d-shadow)"' : (isSel ? 'filter="url(#node-shadow)"' : '');
-      const cardBgOpacity = is25d && state.visualStyle === 'realistic' ? 0 : 0.85;
       const strokeCol = is25d ? '#e2e8f0' : '#1e293b';
 
       nodesHtml += `
@@ -244,8 +260,9 @@
           <g transform="rotate(${node.rotation || 0})" style="cursor:pointer;color:${strokeCol};">
             ${isSel ? `<rect x="${-(def.width / 2 + 10)}" y="${-(def.height / 2 + 10)}" width="${def.width + 20}" height="${def.height + 20}" fill="none" stroke="#3b82f6" stroke-width="2" stroke-dasharray="4 4" rx="8" />` : ''}
             ${isInteractive ? `<rect x="${-(def.width / 2 + 6)}" y="${-(def.height / 2 + 6)}" width="${def.width + 12}" height="${def.height + 12}" fill="none" stroke="${state.detachMode ? '#ef4444' : '#f59e0b'}" stroke-width="1.6" stroke-dasharray="3 3" rx="8" opacity="0.8" />` : ''}
-            <rect x="${-(def.width / 2 - 4)}" y="${-(def.height / 2 - 4)}" width="${def.width - 8}" height="${def.height - 8}" fill="white" opacity="${cardBgOpacity}" rx="8" />
+            <rect x="${-(def.width / 2 - 4)}" y="${-(def.height / 2 - 4)}" width="${def.width - 8}" height="${def.height - 8}" fill="transparent" rx="8" />
             <g ${shadowAttr}>${def.render(simState, node.id)}</g>
+            ${jointsHtml}
             ${anchorsHtml}
           </g>
           ${(!state.isSimulating && node.type !== 'node' && isSel) ? `<text x="0" y="${labelY}" text-anchor="middle" font-size="11.5" fill="${is25d ? '#e2e8f0' : '#475569'}" font-weight="bold" pointer-events="none">${def.label}</text>` : ''}
@@ -421,11 +438,11 @@
             const dtMin = (state._dcAccumMs / 1000) * state.simTimeRate;
             state._dcAccumMs = 0;
             const prevLevels = state.simResult && state.simResult.activeLoads
-              ? [...state.simResult.activeLoads.entries()].map(([k, v]) => `${k}:${v.level || 0}:${v.running ? 1 : 0}:${v.lit ? 1 : 0}`).join(',')
+              ? [...state.simResult.activeLoads.entries()].map(([k, v]) => `${k}:${v.level || 0}:${v.running ? 1 : 0}:${v.lit ? 1 : 0}:${typeof v.emf === 'number' ? v.emf.toFixed(1) : ''}:${v.soc <= 0.002 ? 'E' : ''}`).join(',')
               : '';
             state.simResult = App.engine.advanceBatteryDischarge(dtMin);
             const nextLevels = state.simResult && state.simResult.activeLoads
-              ? [...state.simResult.activeLoads.entries()].map(([k, v]) => `${k}:${v.level || 0}:${v.running ? 1 : 0}:${v.lit ? 1 : 0}`).join(',')
+              ? [...state.simResult.activeLoads.entries()].map(([k, v]) => `${k}:${v.level || 0}:${v.running ? 1 : 0}:${v.lit ? 1 : 0}:${typeof v.emf === 'number' ? v.emf.toFixed(1) : ''}:${v.soc <= 0.002 ? 'E' : ''}`).join(',')
               : '';
             if (prevLevels !== nextLevels && !state.view3d) {
               renderAll();
@@ -475,6 +492,9 @@
       if (App.runtime.edgePhases) App.runtime.edgePhases.clear();
       if (App.runtime.motorKinematics) App.runtime.motorKinematics.clear();
       state.simPaused = false;
+      const pauseBtn = document.getElementById('btn-sim-pause');
+      if (pauseBtn) pauseBtn.textContent = '⏸️ 暫停';
+      if (App.render.setAutoSpin) App.render.setAutoSpin(false);
       state.xrayMode = false;
       if (App.render.closeXray) App.render.closeXray();
       state.detachMode = false;
@@ -498,6 +518,9 @@
       state.detachedNodeIds.clear();
       state.detachedEdgeIds.clear();
       if (App.runtime.motorKinematics) App.runtime.motorKinematics.clear();
+      if (App.render.setAutoSpin) App.render.setAutoSpin(false);
+      const pauseBtn2 = document.getElementById('btn-sim-pause');
+      if (pauseBtn2) pauseBtn2.textContent = '⏸️ 暫停';
       App.render.set3DMode(false);
       App.render.set25DMode(false);
       renderAll();

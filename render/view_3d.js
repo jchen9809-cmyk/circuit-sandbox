@@ -28,6 +28,7 @@
   const touchPts = new Map();
   let pinchState = null;
   let pinchCooldownUntil = 0;
+  let locateTarget3D = null; // { nodeId, until }
 
   function init3D() {
     canvas = document.getElementById('canvas-3d');
@@ -642,6 +643,31 @@
     });
 
     drawWiresAndBalls3D(nodeMap, maskActive);
+
+    // V4.7.5 小醫生 3D 定位脈衝光環
+    if (locateTarget3D && performance.now() < locateTarget3D.until) {
+      const targetNode = nodeMap[locateTarget3D.nodeId];
+      if (targetNode) {
+        const remain = (locateTarget3D.until - performance.now()) / 1850;
+        const pulse = (1 - remain) * 2 % 1;
+        const p = project(targetNode.x, targetNode.y, 18);
+        const r = (24 + pulse * 44) * p.scale;
+        ctx.save();
+        ctx.strokeStyle = `rgba(56, 189, 248, ${(1 - pulse) * 0.95})`;
+        ctx.lineWidth = Math.max(2, 4.5 * p.scale);
+        ctx.beginPath();
+        ctx.arc(p.sx, p.sy, r, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.strokeStyle = 'rgba(250, 204, 21, 0.9)';
+        ctx.lineWidth = Math.max(1.5, 2.5 * p.scale);
+        ctx.beginPath();
+        ctx.arc(p.sx, p.sy, 22 * p.scale, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+    } else if (locateTarget3D) {
+      locateTarget3D = null;
+    }
   }
 
   function distToSegment2D(px, py, ax, ay, bx, by) {
@@ -846,11 +872,32 @@
     return cam.autoSpin;
   }
 
+  function setAutoSpin(enabled) {
+    cam.autoSpin = Boolean(enabled);
+    const b = document.getElementById('btn-cam-spin');
+    if (b) b.className = cam.autoSpin ? 'cam-btn active' : 'cam-btn';
+  }
+
+  function focusNode3D(nodeId) {
+    const node = state.nodes.find(n => n.id === nodeId);
+    if (!node) return;
+    cam.cx = node.x;
+    cam.cy = node.y;
+    cam.dist = Math.min(cam.dist, 560);
+    clampCameraCenter();
+    locateTarget3D = { nodeId, until: performance.now() + 1850 };
+    syncZoomBadge3D();
+    render3DFrame();
+  }
+
   Object.assign(App.render, {
     init3D,
     set3DMode,
     setCameraPreset,
     toggleAutoSpin,
+    setAutoSpin,
+    focusNode3D,
+    centerCameraOnCircuit,
     render3DFrame,
     zoom3D,
     reset3DZoom,

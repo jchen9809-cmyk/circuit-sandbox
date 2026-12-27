@@ -6,6 +6,40 @@
 
   const state = App.state;
 
+  // V4.7.5 統一範本載入收尾：清除殘留快拆／量測／X光／計時狀態，支援 3D 模擬中無縫切換範本！
+  function finalizeTemplateLoad(toastMsg) {
+    state.inspectedEdgeId = null;
+    state.detachedNodeIds.clear();
+    state.detachedEdgeIds.clear();
+    state.predictMask = false;
+    state.simTimeRate = 0;
+    state.simElapsedMin = 0;
+    state._dcAccumMs = 0;
+    state._dcCapAccumMs = 0;
+    if (App.render.closeXray) App.render.closeXray();
+    if (App.engine.resetCapStates) App.engine.resetCapStates();
+    if (App.runtime.edgePhases) App.runtime.edgePhases.clear();
+    if (App.runtime.motorKinematics) App.runtime.motorKinematics.clear();
+    if (state.isSimulating) {
+      state.nodes.forEach(n => {
+        if (!state.simStates[n.id]) {
+          if (n.type === 'xc_2310') state.simStates[n.id] = { gear: 2 };
+          else if (n.type === 'thermostat') state.simStates[n.id] = { closed: true };
+          else if (n.type === 'switch' || n.type === 'switch_knife') state.simStates[n.id] = { closed: true };
+          else if (n.type === 'material_probe') state.simStates[n.id] = { materialId: n.materialId || 'iron_ruler' };
+          else if (['multi_switch', 'switch_3way', 'slide_switch'].includes(n.type)) state.simStates[n.id] = { pos: 0 };
+        }
+      });
+      if (App.engine.initBatteryChargeStates) App.engine.initBatteryChargeStates();
+      if (state.view3d && App.render.centerCameraOnCircuit) App.render.centerCameraOnCircuit();
+    }
+    fitView();
+    App.ui.closeAllMenus();
+    if (App.ui.renderWireMeterCard) App.ui.renderWireMeterCard();
+    App.render.renderAll();
+    if (toastMsg) App.engine.showToast(toastMsg);
+  }
+
 // ============================================================
 function loadHairDryerTemplate() {
   App.ui.setGradeMode('advanced', true);
@@ -66,8 +100,7 @@ function loadHairDryerTemplate() {
   ];
   state.simStates = { msw1: { gear: 2 }, th1: { closed: true } };
   App.engine.resetHistory(nodes, edges);
-  fitView(); App.ui.closeAllMenus(); App.render.renderAll();
-  App.engine.showToast('🌟 已載入吹風機教學範本！(全接腳已鎖定)');
+  finalizeTemplateLoad('🌟 已載入吹風機教學範本！(全接腳已鎖定)');
 }
 
 function load7815Template() {
@@ -122,9 +155,9 @@ function load7815Template() {
     { id: 'p25', from: 'nd_gnd5', fromAnchor: 0, to: 'nd_gnd6', toAnchor: 0 },
     { id: 'p26', from: 'led_pwr', fromAnchor: 1, to: 'nd_gnd6', toAnchor: 0 }
   ];
+  state.simStates = {};
   App.engine.resetHistory(nodes, edges);
-  fitView(); App.ui.closeAllMenus(); App.render.renderAll();
-  App.engine.showToast('⚡ 已載入 +15V 直流電源供應器範本 (7815)');
+  finalizeTemplateLoad('⚡ 已載入 +15V 直流電源供應器範本 (7815)');
 }
 
 function loadDualTemplate() {
@@ -192,9 +225,9 @@ function loadDualTemplate() {
     { id: 'd33', from: 'led_n', fromAnchor: 1, to: 'r_n', toAnchor: 0 },
     { id: 'd34', from: 'r_n', fromAnchor: 1, to: 'nd_n3', toAnchor: 0 }
   ];
+  state.simStates = {};
   App.engine.resetHistory(nodes, edges);
-  fitView(); App.ui.closeAllMenus(); App.render.renderAll();
-  App.engine.showToast('🔋 已載入 ±15V 雙電源供應器範本 (7815/7915)');
+  finalizeTemplateLoad('🔋 已載入 ±15V 雙電源供應器範本 (7815/7915)');
 }
 
 function fitView() {
@@ -226,8 +259,7 @@ function fitView() {
     ];
     state.simStates = { sw1: { closed: true } };
     App.engine.resetHistory(nodes, edges);
-    fitView(); App.ui.closeAllMenus(); App.render.renderAll();
-    App.engine.showToast('💡 已載入基本通路範本（試著按「⚡ 啟動模擬」！）');
+    finalizeTemplateLoad('💡 已載入基本通路範本（試著按「⚡ 啟動模擬」！）');
   }
 
   function loadElemCondTemplate() {
@@ -244,8 +276,7 @@ function fitView() {
     ];
     state.simStates = { mp1: { materialId: 'plastic' } };
     App.engine.resetHistory(nodes, edges);
-    fitView(); App.ui.closeAllMenus(); App.render.renderAll();
-    App.engine.showToast('🧪 已載入導電測試範本！模擬時點一下測試物就能換材質');
+    finalizeTemplateLoad('🧪 已載入導電測試範本！模擬時點一下測試物就能換材質');
   }
 
   function loadElemBulbSeriesTemplate() {
@@ -262,8 +293,7 @@ function fitView() {
     ];
     state.simStates = {};
     App.engine.resetHistory(nodes, edges);
-    fitView(); App.ui.closeAllMenus(); App.render.renderAll();
-    App.engine.showToast('🔗 已載入燈泡串聯範本（兩顆燈泡會變暗，拆一顆全熄滅）');
+    finalizeTemplateLoad('🔗 已載入燈泡串聯範本（兩顆燈泡會變暗，拆一顆全熄滅）');
   }
 
   function loadElemBulbParallelTemplate() {
@@ -285,8 +315,7 @@ function fitView() {
     ];
     state.simStates = {};
     App.engine.resetHistory(nodes, edges);
-    fitView(); App.ui.closeAllMenus(); App.render.renderAll();
-    App.engine.showToast('🌿 已載入燈泡並聯範本（按 🌈 通路透視＋✂️ 快拆超有感！）');
+    finalizeTemplateLoad('🌿 已載入燈泡並聯範本（按 🌈 通路透視＋✂️ 快拆超有感！）');
   }
 
   function loadElemBattSeriesTemplate() {
@@ -306,8 +335,7 @@ function fitView() {
     ];
     state.simStates = {};
     App.engine.resetHistory(nodes, edges);
-    fitView(); App.ui.closeAllMenus(); App.render.renderAll();
-    App.engine.showToast('🔋 已載入電池串聯範本（燈泡超亮＋風扇高速運轉！）');
+    finalizeTemplateLoad('🔋 已載入電池串聯範本（燈泡超亮＋風扇高速運轉！）');
   }
 
 
@@ -336,8 +364,7 @@ function fitView() {
     ];
     state.simStates = {};
     App.engine.resetHistory(nodes, edges);
-    fitView(); App.ui.closeAllMenus(); App.render.renderAll();
-    App.engine.showToast('⚖️ 已載入「串聯 vs 並聯」雙電路並排對比組！啟動模擬後試試快轉＋點電線');
+    finalizeTemplateLoad('⚖️ 已載入「串聯 vs 並聯」雙電路並排對比組！啟動模擬後試試快轉＋點電線');
   }
 
   function loadCustomTemplate(tpl) {
@@ -352,8 +379,7 @@ function fitView() {
     }
     state.simStates = tpl.simStates ? JSON.parse(JSON.stringify(tpl.simStates)) : {};
     App.engine.resetHistory(tpl.nodes, tpl.edges);
-    fitView(); App.ui.closeAllMenus(); App.render.renderAll();
-    App.engine.showToast(`📌 已載入範本：${tpl.label || '自訂電路'}`);
+    finalizeTemplateLoad(`📌 已載入範本：${tpl.label || '自訂電路'}`);
   }
 
   Object.assign(App.data, {
